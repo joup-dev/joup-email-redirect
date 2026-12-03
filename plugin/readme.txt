@@ -39,7 +39,7 @@ Only email sent through WordPress wp_mail() is affected. Messages sent through d
 4. Enter the Redirect Email, or leave it blank to discard non-allowed messages.
 5. Add Allowed Emails and select Allowed Roles as needed.
 6. Enable Email Redirection and save your changes.
-7. Send a test message and verify the recipients in your mail service or local mail capture tool.
+7. Send one test email to an address you control. Check your mail service or local mail capture tool to confirm that MailDirector handled the message as configured before running a larger test.
 
 The installation ZIP includes the required autoloader. End users do not need to run Composer.
 
@@ -97,7 +97,7 @@ No. The final delivery outcome depends on the configured mail service and recipi
 
 == Copyright and Attribution ==
 
-Copyright John Upchurch
+Copyright Joup.Dev
 
 Licensed under the MIT License. Retain copyright and license notices when reusing the code. See the bundled LICENSE file for the full terms. Third-party files retain their own copyright notices and license terms.
 
