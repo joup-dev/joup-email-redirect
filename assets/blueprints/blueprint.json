@@ -1,0 +1,17 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "login": true,
+  "landingPage": "/wp-admin/options-general.php?page=joup-email-redirect",
+  "steps": [
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "wordpress.org/plugins",
+        "slug": "joup-email-redirect"
+      },
+      "options": {
+        "activate": true
+      }
+    }
+  ]
+}
