@@ -1,0 +1,174 @@
+<?php
+
+/**
+ * Joup Email Redirect
+ *
+ * Redirect or suppress WordPress mail while preserving allowed recipient addresses and roles.
+ *
+ * Copyright John Upchurch
+ * Licensed under MIT. Retain copyright and license notices.
+ *
+ * @license MIT See LICENSE.
+ */
+
+declare(strict_types=1);
+
+namespace JOUP\EmailRedirect\Infrastructure\Mail\Redirect\Adapter\Wp;
+
+use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
+
+/** Replace WordPress mail recipients before the configured mail transport sends. */
+final class WpEmailRedirect extends EmailRedirect {
+
+    /** @param EmailRedirectSettings $settings Saved configuration. */
+    public function __construct(private EmailRedirectSettings $settings) {
+    }
+
+    /** Register late so normal mail filters run before recipient replacement. */
+    protected function register(): void {
+        \add_filter('wp_mail', [$this, 'redirect'], PHP_INT_MAX);
+        \add_filter('pre_wp_mail', [$this, 'suppress'], PHP_INT_MAX, 2);
+    }
+
+    /** @param array<string,mixed> $mail WordPress mail arguments. @return array<string,mixed> Redirected message. */
+    public function redirect(array $mail): array {
+        $settings = $this->settings->get();
+        if (!$settings['enabled']) {
+            return $mail;
+        }
+        // Invalid enabled configuration must never fall back to original recipients.
+        if ($settings['address'] !== '' && !EmailRedirectSettings::isValidAddress($settings['address'])) {
+            throw new \RuntimeException('Email redirection is enabled without a valid destination address.');
+        }
+        $allowedEmails = \array_fill_keys(\array_map('strtolower', $settings['allowed_emails']), true);
+        $redirect = false;
+        $originalTo = $this->recipientAddresses($mail['to'] ?? []);
+        $to = $this->allowedRecipients($mail['to'] ?? [], $allowedEmails, $redirect, $settings);
+        $headers = $mail['headers'] ?? [];
+        $headers = \is_array($headers) ? $headers : [$headers];
+        $lines = [];
+        foreach ($headers as $header) {
+            foreach (\preg_split('/\r\n|\r|\n/', (string) $header) as $line) {
+                // Fold continuation lines into the preceding logical header.
+                if (\preg_match('/^[ \t]/', $line)
+                        && !\preg_match('/^[ \t]*(?:to|cc|bcc)\s*:/i', $line)
+                        && $lines !== []) {
+                    $lines[\array_key_last($lines)] .= ' ' . \trim($line);
+                } else {
+                    $lines[] = $line;
+                }
+            }
+        }
+        $clean = [];
+        foreach ($lines as $line) {
+            if (!\preg_match('/^[ \t]*(to|cc|bcc)\s*:(.*)$/i', $line, $match)) {
+                $clean[] = $line;
+                continue;
+            }
+            $kept = $this->allowedRecipients($match[2], $allowedEmails, $redirect, $settings);
+            if (\strtolower($match[1]) === 'to') {
+                $to = \array_merge($to, $kept);
+                $originalTo = \array_merge($originalTo, $this->recipientAddresses($match[2]));
+            } elseif ($kept !== []) {
+                $clean[] = \ucfirst(\strtolower($match[1])) . ': ' . \implode(', ', $kept);
+            }
+        }
+        if ($redirect) {
+            if ($settings['address'] !== '') {
+                $to[] = $settings['address'];
+            }
+            if ($originalTo !== []) {
+                $mail['subject'] = '[' . \implode(', ', \array_unique($originalTo)) . '] ' . ($mail['subject'] ?? '');
+            }
+        }
+        $to = \array_values(\array_unique($to));
+        $mail['to'] = \count($to) === 1 ? $to[0] : $to;
+        $mail['headers'] = $clean;
+        return $mail;
+    }
+
+    /**
+     * Stop delivery when redirection has no target and no allowed recipients remain.
+     *
+     * @param bool|null $result Earlier transport decision, if any.
+     * @param array<string,mixed> $mail Recipient-filtered WordPress mail arguments.
+     * @return bool|null False for suppressed mail; otherwise preserve the transport decision.
+     */
+    public function suppress(?bool $result, array $mail): ?bool {
+        if ($result !== null) {
+            return $result;
+        }
+        $settings = $this->settings->get();
+        if (!$settings['enabled'] || $settings['address'] !== '' || !empty($mail['to'])) {
+            return null;
+        }
+        foreach ((array) ($mail['headers'] ?? []) as $header) {
+            if (\preg_match('/^(?:to|cc|bcc)\s*:\s*\S/i', (string) $header)) {
+                return null;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Keep only explicitly allowed addresses, without forwarding untrusted mailbox text.
+     *
+     * @param string|array $recipients Original recipient list.
+     * @param array<string,bool> $allowedEmails Case-insensitive address lookup.
+     * @param bool $redirect Set when any original recipient needs redirection.
+     * @param array $settings Allowed recipient role slugs.
+     * @return list<string> Allowed recipients that should receive the message normally.
+     */
+    private function allowedRecipients(string|array $recipients, array $allowedEmails, bool &$redirect, array $settings): array {
+        $kept = [];
+        foreach ($this->recipientAddresses($recipients) as $address) {
+            if (isset($allowedEmails[\strtolower($address)]) || $this->isAllowedUser($address, $settings)) {
+                $kept[] = \strtolower($address);
+            } else {
+                $redirect = true;
+            }
+        }
+        return $kept;
+    }
+
+    /**
+     * Match allowed recipient roles without changing the current logged-in user.
+     *
+     * @param string $address Recipient email address.
+     * @param array{allowed_roles:list<string>} $settings Allowed role slugs.
+     * @return bool Whether the recipient belongs to an allowed role.
+     */
+    private function isAllowedUser(string $address, array $settings): bool {
+        if ($settings['allowed_roles'] === []) {
+            return false;
+        }
+        $user = \get_user_by('email', $address);
+        if (!$user) {
+            return false;
+        }
+        return \array_intersect($settings['allowed_roles'], (array) $user->roles) !== [];
+    }
+
+    /**
+     * Extract addresses from scalar or array recipient lists for matching and display.
+     *
+     * @param string|array $recipients Original recipient list, optionally with display names.
+     * @return list<string> Addresses with header line breaks removed.
+     */
+    private function recipientAddresses(string|array $recipients): array {
+        $addresses = [];
+        foreach ((array) $recipients as $list) {
+            foreach (\str_getcsv((string) $list, ',', '"', '') as $recipient) {
+                $recipient = \trim((string) $recipient);
+                if ($recipient === '') {
+                    continue;
+                }
+                $address = \preg_match('/<([^<>]+)>$/', $recipient, $match)
+                        ? \trim($match[1]) : $recipient;
+                $addresses[] = \str_replace(["\r", "\n"], '', $address);
+            }
+        }
+        return $addresses;
+    }
+}

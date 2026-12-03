@@ -1,0 +1,18 @@
+{
+  "name": "joup/emailredirect",
+  "description": "Redirect WordPress email to one configured recipient",
+  "type": "project",
+  "require": {
+    "php": ">=8.1"
+  },
+  "autoload": {
+    "psr-4": {
+      "JOUP\\EmailRedirect\\": "src/"
+    }
+  },
+  "extra": {
+    "copyright": "Copyright John Upchurch",
+    "reuse-notice": "Licensed under MIT. Retain copyright and license notices."
+  },
+  "license": "MIT"
+}

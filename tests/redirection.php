@@ -1,0 +1,175 @@
+<?php
+
+/**
+ * Joup Email Redirect
+ *
+ * Verify recipient redirection, suppression, allow lists, subject prefixes, and settings validation.
+ *
+ * Copyright John Upchurch
+ * Licensed under MIT. Retain copyright and license notices.
+ *
+ * @license MIT See LICENSE.
+ */
+
+declare(strict_types=1);
+
+/** Run with: php plugins/joup-email-redirect/tests/redirection.php */
+require dirname(__DIR__) . '/plugin/vendor/autoload.php';
+
+use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
+use JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Render\EmailRedirectConfigurationRenderer;
+use JOUP\EmailRedirect\Ui\Flow\Configuration\Adapter\Settings\Wp\WpEmailRedirectSettingsAdapter;
+
+/** Return controlled WordPress option data. */
+function get_option(string $name, mixed $default = false): mixed {
+    return $GLOBALS['savedSettings'] ?? $default;
+}
+
+/** Validate addresses without loading WordPress. */
+function is_email(string $address): string|false {
+    return filter_var($address, FILTER_VALIDATE_EMAIL);
+}
+
+/** Record settings validation errors. */
+function add_settings_error(string $option, string $code, string $message): void {
+    $GLOBALS['errors'][] = $message;
+}
+
+/** Capture the WordPress filter registration for verification. */
+function add_filter(string $hook, callable $callback, int $priority = 10): void {
+    $GLOBALS['filters'][$hook] = [$hook, $callback, $priority];
+}
+
+/** Assert a behavior and report it. */
+function check(bool $condition, string $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+    echo 'PASS: ' . $message . PHP_EOL;
+}
+
+define('JOUP_EMAIL_REDIRECT_PLATFORM', 'wp');
+$settings = new EmailRedirectSettings();
+$settingsAdapter = new WpEmailRedirectSettingsAdapter($settings);
+$adapter = EmailRedirect::create($settings);
+check($GLOBALS['filters']['wp_mail'][0] === 'wp_mail' && $GLOBALS['filters']['wp_mail'][2] === PHP_INT_MAX, 'Redirection runs late in the WordPress mail filter');
+$mail = [
+    'to' => ['member@example.com', 'family@example.com'],
+    'subject' => 'Application reminder', 'message' => '<p>Please submit.</p>',
+    'headers' => "From: Site <site@example.com>\r\nCc: cc@example.com\r\n\tsecond@example.com\r\nbCc: hidden@example.com\r\nReply-To: officer@example.com\r\nContent-Type: text/html; charset=UTF-8",
+    'attachments' => ['/tmp/application.pdf'],
+];
+check($adapter->redirect($mail) === $mail, 'Fresh installation leaves outgoing email unchanged');
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => 'test@example.com'];
+$result = ($GLOBALS['filters']['wp_mail'][1])($mail);
+check($result['to'] === 'test@example.com', 'All original To recipients are replaced by one destination');
+check($result['headers'] === ['From: Site <site@example.com>', 'Reply-To: officer@example.com', 'Content-Type: text/html; charset=UTF-8'], 'Cc, Bcc, and folded recipient lines are removed while other headers survive');
+check($result['message'] === $mail['message'] && $result['attachments'] === $mail['attachments'], 'Message and attachments are preserved');
+$mail['headers'] = [' Cc: cc@example.com', "Bcc: hidden@example.com\n another@example.com", 'To: original@example.com', 'X-Custom: retained'];
+check($adapter->redirect($mail)['headers'] === ['X-Custom: retained'], 'Array headers and leading-whitespace recipient headers cannot leak original recipients');
+unset($mail['headers']);
+check($adapter->redirect($mail)['headers'] === [], 'Messages without headers are supported');
+$GLOBALS['savedSettings']['enabled'] = false;
+check($adapter->redirect($mail) === $mail, 'Disabling redirection restores normal delivery');
+$old = $settings->get();
+foreach ([['enabled' => 1, 'address' => 'a@example.com,b@example.com'], ['enabled' => 1, 'address' => "test@example.com\r\nBcc: other@example.com"]] as $invalid) {
+    check($settingsAdapter->sanitize($invalid) === $old, 'Invalid destination settings retain the previous configuration');
+}
+check($settingsAdapter->sanitize(['enabled' => 1, 'address' => ' test@example.com ']) === ['enabled' => true, 'address' => 'test@example.com', 'allowed_emails' => [], 'allowed_roles' => []], 'One valid trimmed destination can enable redirection');
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => 'invalid'];
+try {
+    $adapter->redirect($mail);
+    throw new LogicException('Invalid enabled configuration sent to original recipients.');
+} catch (RuntimeException $expected) {
+    check(true, 'Corrupt enabled configuration cannot deliver to original recipients');
+}
+$html = (new EmailRedirectConfigurationRenderer())->render(['enabled' => true, 'address' => 'test@example.com'], '/options.php', '<input name="nonce">');
+check(str_contains($html, 'name="UpEmailRedirect_settings[address]"') && str_contains($html, 'value="test@example.com"') && str_contains($html, '<input name="nonce">'), 'Settings form includes saved destination and adapter-provided security fields');
+
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => 'test@example.com', 'allowed_emails' => ['officer@example.com', 'contact@example.com', 'private@example.com']];
+$mixed = [
+    'to' => ['Officer <OFFICER@example.com>', 'ordinary@example.com'],
+    'subject' => 'Mixed recipients', 'message' => 'Unchanged',
+    'headers' => "Cc: contact@example.com, other@example.com\r\nBcc: private@example.com, hidden@example.com\r\nReply-To: reply@example.com",
+];
+$result = $adapter->redirect($mixed);
+check($result['to'] === ['officer@example.com', 'test@example.com'], 'Mixed recipients preserve the allowed To address and redirect all ordinary addresses once');
+check($result['headers'] === ['Cc: contact@example.com', 'Bcc: private@example.com', 'Reply-To: reply@example.com'], 'Allowed Cc and Bcc recipients retain their original privacy positions');
+$mixed['to'] = 'officer@example.com';
+$mixed['headers'] = ['Cc: contact@example.com', 'Bcc: private@example.com'];
+$result = $adapter->redirect($mixed);
+check($result['to'] === 'officer@example.com' && !str_contains(json_encode($result), 'test@example.com'), 'An entirely allowed message does not add the redirect address');
+$mixed['to'] = [];
+$mixed['headers'] = ["Bcc: private@example.com,\r\n contact@example.com, ordinary@example.com"];
+$result = $adapter->redirect($mixed);
+check($result['to'] === 'test@example.com' && $result['headers'] === ['Bcc: private@example.com, contact@example.com'], 'Folded Bcc headers preserve only allowed addresses');
+$mixed['to'] = '"Other, Name" <officer@example.com>';
+$mixed['headers'] = [];
+check($adapter->redirect($mixed)['to'] === 'officer@example.com', 'Display-name punctuation cannot introduce unintended recipient addresses');
+$valid = $settingsAdapter->sanitize(['enabled' => 1, 'address' => 'test@example.com', 'allowed_emails' => "OFFICER@example.com\nofficer@example.com,contact@example.com"]);
+check($valid['allowed_emails'] === ['officer@example.com', 'contact@example.com'], 'Allowed Emails are validated and deduplicated without case sensitivity');
+check($settingsAdapter->sanitize(['enabled' => 1, 'address' => 'test@example.com', 'allowed_emails' => 'invalid']) === $settings->get(), 'An invalid Allowed Emails entry retains previously saved settings');
+$html = (new EmailRedirectConfigurationRenderer())->render($valid, '/options.php', '');
+check(str_contains($html, '[allowed_emails]') && str_contains($html, "officer@example.com\ncontact@example.com"), 'Settings display Allowed Emails one address per line');
+
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => 'test@example.com', 'allowed_emails' => [], 'allowed_roles' => []];
+$subjectMail = ['to' => 'Jane Doe <jane@example.com>', 'subject' => 'Please submit', 'message' => 'Body'];
+check($adapter->redirect($subjectMail)['subject'] === '[jane@example.com] Please submit', 'Redirected subject identifies the original To address without its display name');
+$subjectMail['to'] = ['first@example.com', 'second@example.com'];
+check($adapter->redirect($subjectMail)['subject'] === '[first@example.com, second@example.com] Please submit', 'Multiple original To addresses appear in the subject prefix');
+$GLOBALS['savedSettings']['allowed_emails'] = ['first@example.com', 'second@example.com'];
+check($adapter->redirect($subjectMail)['subject'] === 'Please submit', 'Entirely allowed recipients leave the subject unchanged');
+$GLOBALS['savedSettings']['enabled'] = false;
+check($adapter->redirect($subjectMail)['subject'] === 'Please submit', 'Disabled redirection leaves the subject unchanged');
+
+/** Look up controlled recipient roles without changing global user context. */
+function get_user_by(string $field, string $address): object|false {
+    return $GLOBALS['recipientUsers'][strtolower($address)] ?? false;
+}
+
+/** Supply registered WordPress and Ultimate Member roles for settings validation. */
+function wp_roles(): object {
+    return (object) ['role_names' => ['administrator' => 'Administrator', 'um_officer' => 'Officer', 'um_devotee' => 'Devotee']];
+}
+
+$GLOBALS['recipientUsers'] = [
+    'admin@example.com' => (object) ['roles' => ['administrator'], 'admin' => true],
+    'officer@example.com' => (object) ['roles' => ['subscriber', 'um_officer']],
+    'member@example.com' => (object) ['roles' => ['um_devotee']],
+];
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => 'test@example.com', 'allowed_roles' => ['administrator', 'um_officer']];
+$roleMail = ['to' => ['admin@example.com', 'member@example.com'], 'subject' => 'Role test', 'message' => 'Body', 'headers' => ['Cc: officer@example.com', 'Bcc: outside@example.com']];
+$result = $adapter->redirect($roleMail);
+check($result['to'] === ['admin@example.com', 'test@example.com'] && $result['headers'] === ['Cc: officer@example.com'], 'Administrators and selected UM roles bypass redirect while ordinary recipients are redirected');
+$roleMail['to'] = 'officer@example.com';
+$roleMail['headers'] = ['Bcc: admin@example.com'];
+$result = $adapter->redirect($roleMail);
+check($result['subject'] === 'Role test' && $result['to'] === 'officer@example.com' && $result['headers'] === ['Bcc: admin@example.com'], 'Messages addressed only to recipients in Allowed Roles keep their subject and recipient positions');
+$GLOBALS['savedSettings']['allowed_roles'] = [];
+check($adapter->redirect($roleMail)['to'] === 'test@example.com', 'Clearing Allowed Roles restores redirection for those accounts');
+$validRoles = $settingsAdapter->sanitize(['enabled' => 1, 'address' => 'test@example.com', 'allowed_roles' => "Administrator\nOFFICER\num_officer"]);
+check($validRoles['allowed_roles'] === ['administrator', 'um_officer'], 'Multiple role names and slugs resolve to deduplicated Allowed Roles');
+check($settingsAdapter->sanitize($validRoles) === $validRoles, 'Allowed Roles supports repeated Settings API validation');
+check($settingsAdapter->sanitize(['enabled' => 1, 'address' => 'test@example.com', 'allowed_roles' => 'missing_role']) === $settings->get(), 'An unknown role cannot silently enter Allowed Roles');
+$html = (new EmailRedirectConfigurationRenderer())->render($validRoles, '/options.php', '', wp_roles()->role_names);
+check(str_contains($html, '[allowed_roles][]') && str_contains($html, 'value="administrator" checked')
+    && str_contains($html, 'value="um_officer" checked') && str_contains($html, '>Officer</label>')
+    && !str_contains($html, '[allow_admins]') && !str_contains($html, 'name="UpEmailRedirect_settings[allowed_roles]"'),
+    'Configuration lists roles by name with selected checkboxes and submits their slugs');
+$cleared = $settingsAdapter->sanitize(['enabled' => 1, 'address' => 'test@example.com']);
+check($cleared['allowed_roles'] === [], 'Unchecking every role clears Allowed Roles');
+$postedRoles = $settingsAdapter->sanitize(['enabled' => 1, 'address' => 'test@example.com', 'allowed_roles' => ['administrator', 'um_officer']]);
+check($postedRoles['allowed_roles'] === ['administrator', 'um_officer'], 'Checkbox array submission saves multiple selected roles');
+
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => '', 'allowed_emails' => ['allowed@example.com'], 'allowed_roles' => []];
+$blocked = $adapter->redirect(['to' => 'ordinary@example.com', 'subject' => 'Suppressed', 'message' => 'Body']);
+check($blocked['to'] === [] && $adapter->suppress(null, $blocked) === false, 'Blank redirect email suppresses non-allowed messages before transport');
+$mixedBlank = $adapter->redirect(['to' => ['ordinary@example.com', 'allowed@example.com'], 'subject' => 'Mixed', 'message' => 'Body']);
+check($mixedBlank['to'] === 'allowed@example.com' && $adapter->suppress(null, $mixedBlank) === null, 'Blank redirect email preserves allowed recipients and suppresses the rest');
+$bccBlank = $adapter->redirect(['to' => 'ordinary@example.com', 'subject' => 'Bcc', 'message' => 'Body', 'headers' => ['Bcc: allowed@example.com']]);
+check($bccBlank['to'] === [] && $bccBlank['headers'] === ['Bcc: allowed@example.com'] && $adapter->suppress(null, $bccBlank) === null, 'Allowed Bcc-only delivery remains possible with a blank redirect email');
+check($adapter->suppress(true, $blocked) === true, 'Suppression preserves an earlier mail transport decision');
+check($settingsAdapter->sanitize(['enabled' => 1, 'address' => ''])['address'] === '', 'Enabled redirection accepts a blank redirect email');
+$GLOBALS['savedSettings']['enabled'] = false;
+check($adapter->suppress(null, $blocked) === null, 'Disabled redirection does not suppress mail');
