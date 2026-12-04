@@ -1,19 +1,19 @@
 <?php return array(
     'root' => array(
-        'name' => 'up/emailredirect',
+        'name' => 'joup/emailredirect',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '40e482d784a6ea8e0b24226827aee81e92138857',
+        'reference' => '34fbef9f394e6a6ffadc8c8671318d1039f0143d',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
         'dev' => false,
     ),
     'versions' => array(
-        'up/emailredirect' => array(
+        'joup/emailredirect' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '40e482d784a6ea8e0b24226827aee81e92138857',
+            'reference' => '34fbef9f394e6a6ffadc8c8671318d1039f0143d',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
