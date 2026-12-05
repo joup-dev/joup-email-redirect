@@ -23,7 +23,11 @@ use JOUP\EmailRedirect\Ui\Flow\Configuration\Adapter\Settings\Wp\WpEmailRedirect
 
 /** Return controlled WordPress option data. */
 function get_option(string $name, mixed $default = false): mixed {
-    return $GLOBALS['savedSettings'] ?? $default;
+    return match ($name) {
+        EmailRedirectSettings::OPTION => $GLOBALS['savedSettings'] ?? $default,
+        EmailRedirectSettings::COPIES_OPTION => $GLOBALS['savedCopies'] ?? $default,
+        default => $default,
+    };
 }
 
 /** Validate addresses without loading WordPress. */
@@ -173,3 +177,32 @@ check($adapter->suppress(true, $blocked) === true, 'Suppression preserves an ear
 check($settingsAdapter->sanitize(['enabled' => 1, 'address' => ''])['address'] === '', 'Enabled redirection accepts a blank redirect email');
 $GLOBALS['savedSettings']['enabled'] = false;
 check($adapter->suppress(null, $blocked) === null, 'Disabled redirection does not suppress mail');
+
+$copies = $settingsAdapter->sanitizeGlobalCopies([
+    'cc' => "Copy@example.com; READER@example.com, archive@example.com",
+    'bcc' => "archive@example.com\nHidden@example.com\nHIDDEN@example.com",
+]);
+check($copies['bcc'] === ['archive@example.com', 'hidden@example.com'], 'Global copies validate and deduplicate addresses');
+$GLOBALS['savedCopies'] = $copies;
+check($settingsAdapter->sanitizeGlobalCopies(['cc' => 'invalid']) === $copies, 'An invalid global list preserves both saved lists');
+$renderer = new EmailRedirectConfigurationRenderer();
+$html = $renderer->renderTabs(true) . $renderer->renderGlobalCopies($copies, '/options.php', '<input name="nonce">');
+check(str_contains($html, 'tab=global-copies" class="nav-tab nav-tab-active" aria-current="page"')
+        && str_contains($html, EmailRedirectSettings::COPIES_OPTION . '[cc]')
+        && str_contains($html, EmailRedirectSettings::COPIES_OPTION . '[bcc]')
+        && str_contains($html, '<input name="nonce">'), 'Global Copies has a separate tab and settings form');
+
+$GLOBALS['savedSettings'] = ['enabled' => false];
+$mail = ['to' => 'reader@example.com', 'headers' => "Bcc: Hidden <hidden@example.com>\r\nX-Custom: retained"];
+$result = $adapter->redirect($mail);
+check($result['to'] === $mail['to'] && $result['headers'] === $mail['headers'] . "\r\nBcc: archive@example.com\r\nCc: copy@example.com",
+        'Copies work independently, preserving existing roles and preferring Bcc for overlap');
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => 'test@example.com'];
+$result = $adapter->redirect($mail);
+check($result['to'] === 'test@example.com' && $result['headers'] === [
+    'X-Custom: retained', 'Bcc: archive@example.com, hidden@example.com', 'Cc: copy@example.com, reader@example.com',
+], 'Copies are applied to the final recipients after redirection');
+$GLOBALS['savedSettings'] = ['enabled' => true, 'address' => ''];
+$result = $adapter->redirect($mail);
+check($result['headers'] === ['X-Custom: retained'] && $adapter->suppress(null, $result) === false,
+        'Global copies do not revive suppressed mail');

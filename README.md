@@ -1,51 +1,84 @@
 # Joup MailDirector
 
-Copyright John Upchurch
+**Test WordPress email safely, and keep a copy of everything your site sends.**
 
-Licensed under the MIT License. Retain copyright and license notices when reusing the code. See [LICENSE](plugin/LICENSE).
+Staging sites shouldn't email real customers, and live sites should be able to show what they sent. MailDirector handles both, using the mail setup you already have, including WP Mail SMTP.
 
-Activate the plugin, then open **Settings → Joup MailDirector**. Enter a **Redirect email**, enable redirection, and save. With redirection enabled, non-allowed emails are redirected to that address if provided. If it is blank, non-allowed emails are not sent; Allowed Emails and Allowed Roles still receive email normally. Suppressed sends return `false` from `wp_mail()`. Configuration is stored in the `UpEmailRedirect_settings` option. Allowed lists are stored as `allowed_emails` and `allowed_roles`.
+- **Redirect** WordPress mail to a test inbox. Each redirected subject shows who the message was meant for. For example, `[customer@example.com] Order confirmed`.
+- **Let selected people through** by email address or WordPress role, so staff can pilot a change while everyone else's mail goes to the test inbox.
+- **Block all outgoing WordPress mail** on a staging copy of your site.
+- **Archive** outgoing messages, attachments included, by copying them to an inbox you control.
 
-Emails sent through WordPress `wp_mail()` are redirected to that address. List allowed email addresses one per line under **Allowed Emails**. Matching ignores capitalization and duplicates are removed. Allowed recipients retain their To, Cc, or Bcc position; all other recipients are replaced by the destination once per message. Messages addressed only to allowed recipients do not add the destination. Redirected subjects are prefixed with the original To addresses, for example `[original@example.com] Original subject`. Entirely allowed messages keep their original subject. Body, attachments, sender, and Reply-To remain unchanged. Disabling redirection restores normal delivery.
+<!-- Screenshot: Settings → Joup MailDirector → Redirection tab -->
 
-Use the **Allowed Roles** table’s **Allow** column to check roles such as Administrator and Officer. Role names are displayed and the corresponding slugs are saved internally. Any matching recipient bypasses redirection and keeps their To, Cc, or Bcc position. Addresses without a matching user account continue through normal redirect rules.
+### Why not a mail-logging plugin?
 
-Uses the existing mail transport, including WP Mail SMTP. Direct SMTP/API calls that bypass `wp_mail()` are outside the plugin's scope. No external dependencies or database tables are required.
+A mail log can help you look up messages in WordPress. MailDirector sends full copies to an inbox you can search with your regular email app. You can open the attachments and keep the copies under your mailbox's retention rules. MailDirector also lets you control who receives messages during a test.
 
-## Structure and wiring
+## Install
 
-Each platform contract is an abstract class with a `create()` factory beside its implementations. Factories select the implementation using `JOUP_EMAIL_REDIRECT_PLATFORM`, defaulted to `wp` by the WordPress entry point. Missing or unsupported platforms raise clear configuration errors.
+**Requires WordPress 5.7 or later and PHP 8.1 or later.**
 
-- `Infrastructure/Persistence/Options/Options.php` defines option reading/writing and selects `Options/Wp/WpOptions`.
-- `Application/Settings/EmailRedirectSettings.php` constructs its option persistence through `Options::create()` and reads through Options and validates configuration without WordPress dependencies.
-- `Infrastructure/Mail/Redirect/EmailRedirect.php` selects `Adapter/Wp/WpEmailRedirect`.
-- `Ui/Flow/Configuration/EmailRedirectConfiguration.php` selects `Settings/Wp/WpEmailRedirectSettingsAdapter`. The implementation registers the settings page and Settings API, translates validation errors to WordPress notices, and supplies the admin wrapper. Rendering stays in `Endpoint/Render/EmailRedirectConfigurationRenderer`.
+1. In WordPress, go to **Plugins → Add New → Upload Plugin**, upload the plugin ZIP, and activate it.
+2. Open **Settings → Joup MailDirector**.
+3. Follow one of the recipes below.
 
-Bootstrap calls `EmailRedirect::create($settings)` and `EmailRedirectConfiguration::create($settings)`. Each factory selects and registers its adapter internally, returning an initialized instance. Registration is protected so callers cannot accidentally repeat it. Bootstrap does not name concrete implementations. Settings form saves use the WordPress Settings API; other option writes use Options. Callers construct settings with `new EmailRedirectSettings()` and never pass persistence into it. Tests can define `JOUP_EMAIL_REDIRECT_OPTIONS_IMPLEMENTATION` as the class name of an Options subclass; the Options factory owns this override as well as normal `JOUP_EMAIL_REDIRECT_PLATFORM` selection.
+## Recipes
 
-## Startup failures
+### Test mail on a staging site
 
-Initialization errors propagate to the host. Missing or broken autoloading and unsupported platforms are not caught or retried. There is no fallback autoloader or emergency mail-blocking filter.
+1. On the **Redirection** tab, enter an inbox you control under **Redirect Email**.
+2. Leave **Allowed Emails** and **Allowed Roles** empty.
+3. Turn on redirection and save.
+4. Place a test order or request a password reset, then check the test inbox.
 
-## Tests
+The subject starts with the original To addresses, so you can see who would have received the message.
 
-Run these from the repository root:
+> **Important:** Redirection applies while MailDirector is active and loaded. If it is deactivated or fails to load, WordPress can send mail to the original recipients. Check that MailDirector is active before running tests on a copy of a live site.
 
-```sh
-php plugins/joup-email-redirect/tests/redirection.php
-php plugins/joup-email-redirect/tests/options.php
-php plugins/joup-email-redirect/tests/startup-failures.php
-php plugins/joup-email-redirect/tests/factories.php
-```
+### Block all outgoing WordPress mail
 
-### Local delivery integration test
+1. On the **Redirection** tab, turn on redirection.
+2. Leave **Redirect Email**, **Allowed Emails**, and **Allowed Roles** empty, and save.
 
-Start the local Docker environment and activate **Joup MailDirector** and **WP Mail SMTP**. WP Mail SMTP must use the local MailHog transport (`mailhog:1025`). From the repository root run:
+MailDirector discards messages in this setup. This is useful right after you copy a live site to staging, before you've set up a test inbox.
 
-```sh
-bash plugins/joup-email-redirect/tests/integration-mailhog.sh
-```
+### Keep an archive of live mail
 
-The test uses real WordPress settings validation/persistence and WP Mail SMTP delivery, then verifies the SMTP envelopes, headers, subjects, and bodies captured by MailHog. It covers redirection, allowed email addresses, allowed roles, disabled redirect, invalid configuration, and the configuration form's security fields. When an Officer role exists, it also verifies name-to-slug resolution for that role.
+1. Open the **Global Copies** tab.
+2. Enter your archive address under **Global BCC** and save.
 
-Settings are saved to a disposable option visible only to this test request. Existing configuration and user roles are not changed. Only messages carrying the test's unique token are deleted during cleanup. The test refuses delivery unless the configured and actual SMTP transport is local MailHog.
+Your archive gets a copy of each outgoing WordPress message and its attachments, even when redirection is off. Use **Global BCC** to keep the archive address hidden. Use **Global CC** when recipients should see the address and be able to reply to it, such as a shared support inbox.
+
+### Check a report of missing mail
+
+When a customer says an order email never arrived, search your archive for their address or order number. The copy shows when the site sent the message, what it said, and who it was addressed to.
+
+Check your mail provider's delivery logs to see whether the customer's mail server accepted their copy.
+
+### Run a pilot with selected staff
+
+1. On the **Redirection** tab, enter a **Redirect Email** for everyone else's mail.
+2. Add staff addresses under **Allowed Emails**, or select a role such as Editor under **Allowed Roles**.
+3. Turn on redirection and save.
+
+Allowed recipients get their mail as usual, in their original To, CC, or BCC fields. MailDirector replaces the other recipients with the redirect address.
+
+## How the rules combine
+
+- Redirection runs first, and global copies are added afterward.
+- If redirection discards a message, no copies are sent either.
+- An address already on the message keeps its recipient field. If an address appears in both global lists and is absent from the message, it gets one BCC copy.
+- Disabling redirection restores normal delivery. Any global copies you've set still apply.
+
+## Limitations
+
+MailDirector handles mail sent through WordPress's `wp_mail()` function. Apps that send straight through SMTP or an email API skip these rules.
+
+## For developers
+
+See the [development guide](docs/development.md) for architecture, settings storage, and tests.
+
+## License
+
+Copyright John Upchurch. Licensed under the [MIT License](plugin/LICENSE). Keep the copyright and license notices when you reuse the code.

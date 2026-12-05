@@ -15,6 +15,8 @@ declare(strict_types=1);
 
 namespace JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Render;
 
+use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+
 /** Render settings without depending on WordPress functions. */
 final class EmailRedirectConfigurationRenderer {
 
@@ -27,7 +29,7 @@ final class EmailRedirectConfigurationRenderer {
      */
     public function render(array $settings, string $action, string $fields, array $roles = []): string {
         $e = static fn(string $value): string => \htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $name = 'UpEmailRedirect_settings';
+        $name = EmailRedirectSettings::OPTION;
         $allowStyle = 'width:1%; white-space:nowrap; text-align:center; padding:8px 12px;';
         $roleStyle = 'text-align:left; padding:8px 12px;';
         $roleRows = '';
@@ -41,8 +43,7 @@ final class EmailRedirectConfigurationRenderer {
         if ($roleRows === '') {
             $roleRows = '<tr><td colspan="2">No roles are available.</td></tr>';
         }
-        return '<h1>Joup MailDirector</h1>'
-                . '<p>Redirect WordPress email to a test address, or leave it blank to suppress delivery. Allowed recipients receive email at their original addresses. All other To, Cc, and Bcc recipients are replaced. Your existing mail transport is used.</p>'
+        return '<p>Redirect WordPress email to a test address, or leave it blank to suppress delivery. Allowed recipients receive email at their original addresses. All other To, Cc, and Bcc recipients are replaced. Your existing mail transport is used.</p>'
                 . '<form method="post" action="' . $e($action) . '">' . $fields
                 . '<table class="form-table" role="presentation">'
                 . '<tr><th scope="row">Email Redirection</th><td><label for="joup-email-redirect-enabled">'
@@ -60,5 +61,34 @@ final class EmailRedirectConfigurationRenderer {
                 . '<tbody>' . $roleRows . '</tbody></table>'
                 . '<p class="description">Recipients belonging to Allowed Roles receive email normally. Other recipients are redirected unless listed in Allowed Emails.</p></td></tr></table>'
                 . '<p class="submit"><button type="submit" class="button button-primary">Save Changes</button></p></form>';
+    }
+
+    public function renderTabs(bool $copies): string {
+        $tabs = '<h1>Joup MailDirector</h1><nav class="nav-tab-wrapper" aria-label="MailDirector settings">';
+        foreach (['redirection' => 'Redirection', 'global-copies' => 'Global Copies'] as $tab => $label) {
+            $active = ($tab === 'global-copies') === $copies;
+            $tabs .= '<a href="?page=joup-email-redirect&amp;tab=' . $tab . '" class="nav-tab'
+                    . ($active ? ' nav-tab-active" aria-current="page' : '') . '">' . $label . '</a>';
+        }
+        return $tabs . '</nav>';
+    }
+
+    /** @param array{cc:list<string>,bcc:list<string>} $settings Saved global copy recipients. */
+    public function renderGlobalCopies(array $settings, string $action, string $fields): string {
+        $e = static fn(string $value): string => \htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $html = '<p>Add copies to outgoing WordPress mail, even when redirection is disabled. Suppressed mail stays suppressed.</p>'
+                . '<form method="post" action="' . $e($action) . '">' . $fields
+                . '<table class="form-table" role="presentation">';
+        foreach (['cc' => 'Global CC', 'bcc' => 'Global BCC'] as $role => $label) {
+            $id = 'joup-email-redirect-global-' . $role;
+            $html .= '<tr><th scope="row"><label for="' . $id . '">' . $label . '</label></th><td>'
+                    . '<textarea id="' . $id . '" class="large-text" rows="6" aria-describedby="' . $id . '-description" name="'
+                    . EmailRedirectSettings::COPIES_OPTION . '[' . $role . ']">'
+                    . $e(\implode("\n", $settings[$role])) . '</textarea>'
+                    . '<p class="description" id="' . $id . '-description">'
+                    . ($role === 'cc' ? 'These addresses are visible to recipients.' : 'These addresses are hidden from other recipients.')
+                    . ' Enter one address per line or separate addresses with commas or semicolons.</p></td></tr>';
+        }
+        return $html . '</table><p class="submit"><button type="submit" class="button button-primary">Save Changes</button></p></form>';
     }
 }

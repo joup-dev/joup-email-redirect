@@ -102,6 +102,9 @@ $guard = static function ($mailer): void {
 };
 $destination = $token . '@example.invalid';
 $allowedEmails = 'allowed-' . $token . '@example.invalid';
+$globalCc = 'global-cc-' . $token . '@example.invalid';
+$globalBcc = 'global-bcc-' . $token . '@example.invalid';
+$copySettings = static fn() => ['cc' => [$globalCc], 'bcc' => [$globalBcc]];
 $body = 'Integration message body ' . $token;
 $settings = new EmailRedirectSettings();
 try {
@@ -159,25 +162,35 @@ try {
     checkRedirectIntegration(wp_mail($ordinary, $token . ' disabled', $body),
         'WP Mail SMTP accepts a message with redirect disabled');
 
+    add_filter('pre_option_' . EmailRedirectSettings::COPIES_OPTION, $copySettings);
+    checkRedirectIntegration(wp_mail($ordinary, $token . ' copies-disabled', $body),
+        'WP Mail SMTP accepts global copies with redirect disabled');
+    update_option($option, $saved, false);
+    checkRedirectIntegration(wp_mail($ordinary, $token . ' copies-redirected', $body),
+        'WP Mail SMTP accepts global copies with redirect enabled');
+    update_option($option, $blank, false);
+    checkRedirectIntegration(!wp_mail($ordinary, $token . ' copies-suppressed', $body),
+        'Global copies preserve suppression before SMTP');
+
     $messages = [];
     for ($attempt = 0; $attempt < 20; ++$attempt) {
         $messages = redirectTestMessages($token);
-        if (count($messages) >= 5) {
+        if (count($messages) >= 7) {
             break;
         }
         usleep(100000);
     }
-    checkRedirectIntegration(count($messages) === 5, 'MailHog captured all five delivered messages through actual SMTP');
+    checkRedirectIntegration(count($messages) === 7, 'MailHog captured all seven delivered messages through actual SMTP');
     $byCase = [];
     foreach ($messages as $message) {
         $subject = $message['Content']['Headers']['Subject'][0] ?? '';
-        foreach (['ordinary', 'mixed', 'allowed', 'disabled', 'blank-allowed'] as $case) {
+        foreach (['ordinary', 'mixed', 'allowed', 'disabled', 'blank-allowed', 'copies-disabled', 'copies-redirected'] as $case) {
             if (str_ends_with($subject, $token . ' ' . $case)) {
                 $byCase[$case] = $message;
             }
         }
     }
-    checkRedirectIntegration(count($byCase) === 5, 'Each test message has the expected subject suffix');
+    checkRedirectIntegration(count($byCase) === 7, 'Each test message has the expected subject suffix');
     checkRedirectIntegration(redirectEnvelope($byCase['ordinary']) === [$destination],
             'Actual SMTP envelope removes original To, Cc, and Bcc recipients');
     checkRedirectIntegration($byCase['ordinary']['Content']['Headers']['Subject'][0] === '[' . $ordinary . '] ' . $token . ' ordinary',
@@ -196,10 +209,19 @@ try {
             'Disabled redirect delivers to the original recipient with the unchanged subject');
     checkRedirectIntegration(redirectEnvelope($byCase['blank-allowed']) === [$allowedEmails],
             'Blank Redirect email sends only to allowed recipients and adds no redirect destination');
+    foreach (['copies-disabled' => $ordinary, 'copies-redirected' => $destination] as $case => $recipient) {
+        $expected = [$recipient, $globalCc, $globalBcc];
+        sort($expected);
+        $headers = $byCase[$case]['Content']['Headers'];
+        checkRedirectIntegration(redirectEnvelope($byCase[$case]) === $expected
+                && ($headers['Cc'][0] ?? '') === $globalCc && empty($headers['Bcc']),
+                'SMTP delivers both global copies and keeps Bcc out of message headers for ' . $case);
+    }
     foreach ($messages as $message) {
         checkRedirectIntegration(str_contains($message['Content']['Body'], $body), 'Delivered body is preserved');
     }
 } finally {
+    remove_filter('pre_option_' . EmailRedirectSettings::COPIES_OPTION, $copySettings);
     remove_action('phpmailer_init', $guard, PHP_INT_MAX);
     remove_filter('pre_option_' . EmailRedirectSettings::OPTION, $redirectSettings);
     unregister_setting($group, $option);

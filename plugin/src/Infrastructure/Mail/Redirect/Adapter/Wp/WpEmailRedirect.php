@@ -35,7 +35,7 @@ final class WpEmailRedirect extends EmailRedirect {
     public function redirect(array $mail): array {
         $settings = $this->settings->get();
         if (!$settings['enabled']) {
-            return $mail;
+            return $this->addGlobalCopies($mail);
         }
         // Invalid enabled configuration must never fall back to original recipients.
         if ($settings['address'] !== '' && !EmailRedirectSettings::isValidAddress($settings['address'])) {
@@ -45,23 +45,8 @@ final class WpEmailRedirect extends EmailRedirect {
         $redirect = false;
         $originalTo = $this->recipientAddresses($mail['to'] ?? []);
         $to = $this->allowedRecipients($mail['to'] ?? [], $allowedEmails, $redirect, $settings);
-        $headers = $mail['headers'] ?? [];
-        $headers = \is_array($headers) ? $headers : [$headers];
-        $lines = [];
-        foreach ($headers as $header) {
-            foreach (\preg_split('/\r\n|\r|\n/', (string) $header) as $line) {
-                // Fold continuation lines into the preceding logical header.
-                if (\preg_match('/^[ \t]/', $line)
-                        && !\preg_match('/^[ \t]*(?:to|cc|bcc)\s*:/i', $line)
-                        && $lines !== []) {
-                    $lines[\array_key_last($lines)] .= ' ' . \trim($line);
-                } else {
-                    $lines[] = $line;
-                }
-            }
-        }
         $clean = [];
-        foreach ($lines as $line) {
+        foreach ($this->headerLines($mail['headers'] ?? []) as $line) {
             if (!\preg_match('/^[ \t]*(to|cc|bcc)\s*:(.*)$/i', $line, $match)) {
                 $clean[] = $line;
                 continue;
@@ -85,7 +70,7 @@ final class WpEmailRedirect extends EmailRedirect {
         $to = \array_values(\array_unique($to));
         $mail['to'] = \count($to) === 1 ? $to[0] : $to;
         $mail['headers'] = $clean;
-        return $mail;
+        return $this->shouldSuppress($mail, $settings) ? $mail : $this->addGlobalCopies($mail);
     }
 
     /**
@@ -99,16 +84,78 @@ final class WpEmailRedirect extends EmailRedirect {
         if ($result !== null) {
             return $result;
         }
-        $settings = $this->settings->get();
+        return $this->shouldSuppress($mail, $this->settings->get()) ? false : null;
+    }
+
+    private function shouldSuppress(array $mail, array $settings): bool {
         if (!$settings['enabled'] || $settings['address'] !== '' || !empty($mail['to'])) {
-            return null;
+            return false;
         }
         foreach ((array) ($mail['headers'] ?? []) as $header) {
             if (\preg_match('/^(?:to|cc|bcc)\s*:\s*\S/i', (string) $header)) {
-                return null;
+                return false;
             }
         }
-        return false;
+        return true;
+    }
+
+    /** Append copies after redirection while preserving existing recipient roles. */
+    private function addGlobalCopies(array $mail): array {
+        $copies = $this->settings->getGlobalCopies();
+        if ($copies['cc'] === [] && $copies['bcc'] === []) {
+            return $mail;
+        }
+        $headers = $mail['headers'] ?? [];
+        $recipients = $this->recipientAddresses($mail['to'] ?? []);
+        foreach ($this->headerLines($headers) as $line) {
+            if (\preg_match('/^[ \t]*(?:to|cc|bcc)\s*:(.*)$/i', $line, $match)) {
+                $recipients = \array_merge($recipients, $this->recipientAddresses($match[1]));
+            }
+        }
+        if ($recipients === []) {
+            return $mail;
+        }
+        $seen = \array_fill_keys(\array_map('strtolower', $recipients), true);
+        $additional = [];
+        // Prefer Bcc when an address appears in both global lists.
+        foreach (['bcc' => 'Bcc', 'cc' => 'Cc'] as $role => $header) {
+            $addresses = [];
+            foreach ($copies[$role] as $address) {
+                $key = \strtolower($address);
+                if (!isset($seen[$key])) {
+                    $addresses[] = $address;
+                    $seen[$key] = true;
+                }
+            }
+            if ($addresses !== []) {
+                $additional[] = $header . ': ' . \implode(', ', $addresses);
+            }
+        }
+        if ($additional !== []) {
+            $mail['headers'] = \is_array($headers)
+                    ? \array_merge($headers, $additional)
+                    : \rtrim($headers, "\r\n") . "\r\n" . \implode("\r\n", $additional);
+        }
+        return $mail;
+    }
+
+    /** @return list<string> Unfolded headers for recipient processing. */
+    private function headerLines(string|array $headers): array {
+        $headers = \is_array($headers) ? $headers : [$headers];
+        $lines = [];
+        foreach ($headers as $header) {
+            foreach (\preg_split('/\r\n|\r|\n/', (string) $header) as $line) {
+                // Fold continuation lines into the preceding logical header.
+                if (\preg_match('/^[ \t]/', $line)
+                        && !\preg_match('/^[ \t]*(?:to|cc|bcc)\s*:/i', $line)
+                        && $lines !== []) {
+                    $lines[\array_key_last($lines)] .= ' ' . \trim($line);
+                } else {
+                    $lines[] = $line;
+                }
+            }
+        }
+        return $lines;
     }
 
     /**

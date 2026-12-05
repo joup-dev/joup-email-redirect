@@ -24,6 +24,8 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
 
     private const GROUP = 'up_email_redirect';
 
+    private const COPIES_GROUP = 'up_email_redirect_global_copies';
+
     private const CAPABILITY = 'manage_options';
 
     /** @param EmailRedirectSettings $settings Saved configuration. */
@@ -47,6 +49,10 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
 
     /** Register the option and validation callback used by options.php. */
     public function registerSettings(): void {
+        \register_setting(self::COPIES_GROUP, EmailRedirectSettings::COPIES_OPTION, [
+            'type' => 'array',
+            'sanitize_callback' => [$this, 'sanitizeGlobalCopies'],
+        ]);
         \register_setting(self::GROUP, EmailRedirectSettings::OPTION, [
             'type' => 'array',
             'sanitize_callback' => [$this, 'sanitize'],
@@ -80,17 +86,33 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
         }
     }
 
+    /** Keep the previous copy lists if either submitted list is invalid. */
+    public function sanitizeGlobalCopies(mixed $input): array {
+        try {
+            return $this->settings->sanitizeGlobalCopies($input);
+        } catch (\InvalidArgumentException $error) {
+            \add_settings_error(EmailRedirectSettings::COPIES_OPTION, 'invalid_copies', $error->getMessage());
+            return $this->settings->getGlobalCopies();
+        }
+    }
+
     /** Render settings within the standard WordPress admin wrapper. */
     public function handleRender(): void {
         if (!\current_user_can(self::CAPABILITY)) {
             \wp_die('You do not have permission to manage Joup MailDirector.', '', ['response' => 403]);
             return;
         }
-        \settings_errors(EmailRedirectSettings::OPTION);
+        $copies = ($_GET['tab'] ?? '') === 'global-copies';
+        \settings_errors($copies ? EmailRedirectSettings::COPIES_OPTION : EmailRedirectSettings::OPTION);
         \ob_start();
-        \settings_fields(self::GROUP);
+        \settings_fields($copies ? self::COPIES_GROUP : self::GROUP);
         $fields = (string) \ob_get_clean();
-        $content = (new EmailRedirectConfigurationRenderer())->render($this->settings->get(), \admin_url('options.php'), $fields, \wp_roles()->role_names);
+        $renderer = new EmailRedirectConfigurationRenderer();
+        $action = \admin_url('options.php');
+        $content = $copies
+                ? $renderer->renderGlobalCopies($this->settings->getGlobalCopies(), $action, $fields)
+                : $renderer->render($this->settings->get(), $action, $fields, \wp_roles()->role_names);
+        $content = $renderer->renderTabs($copies) . $content;
         // WordPress recommends .wrap for standard admin page spacing.
         // Renderer escapes dynamic values; settings_fields() supplies trusted form fields.
         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped

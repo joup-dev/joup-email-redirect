@@ -3,7 +3,7 @@
 /**
  * Plugin Name: Joup MailDirector
  * Description: Redirect WordPress outgoing email to one configured address.
- * Version: 27.0.2
+ * Version: 27.0.3
  * Author: Joup
  * Author URI: https://joup.dev/
  * Requires at least: 5.7
@@ -26,7 +26,7 @@ use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
 if (!defined('ABSPATH')) {
     exit;
 }
-define('JOUP_EMAIL_REDIRECT_PLUGIN_VERSION', '27.0.2');
+define('JOUP_EMAIL_REDIRECT_PLUGIN_VERSION', '27.0.3');
 if (!defined('JOUP_EMAIL_REDIRECT_PLATFORM')) {
     define('JOUP_EMAIL_REDIRECT_PLATFORM', 'wp');
 }

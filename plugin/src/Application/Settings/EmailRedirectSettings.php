@@ -22,6 +22,8 @@ final class EmailRedirectSettings {
 
     public const OPTION = 'UpEmailRedirect_settings';
 
+    public const COPIES_OPTION = 'UpEmailRedirect_global_copies';
+
     private Options $options;
 
     /** Resolve option persistence through its platform/test factory. */
@@ -55,20 +57,7 @@ final class EmailRedirectSettings {
         if ($address !== '' && !self::isValidAddress($address)) {
             throw new \InvalidArgumentException('Enter one valid redirect email address or leave it blank to suppress redirected mail.');
         }
-        $allowedEmails = $input['allowed_emails'] ?? '';
-        if (!\is_string($allowedEmails) && !\is_array($allowedEmails)) {
-            throw new \InvalidArgumentException('Enter valid email addresses in Allowed Emails.');
-        }
-        $addresses = \is_array($allowedEmails)
-                ? $allowedEmails
-                : \preg_split('/[\s,;]+/', \trim($allowedEmails), -1, PREG_SPLIT_NO_EMPTY);
-        $allowedEmails = [];
-        foreach ($addresses as $recipient) {
-            if (!\is_string($recipient) || !self::isValidAddress($recipient)) {
-                throw new \InvalidArgumentException('Each address in Allowed Emails must be a valid email address.');
-            }
-            $allowedEmails[\strtolower($recipient)] = \strtolower($recipient);
-        }
+        $allowedEmails = self::sanitizeAddresses($input['allowed_emails'] ?? '', 'Allowed Emails');
         $roles = $input['allowed_roles'] ?? '';
         if (!\is_string($roles) && !\is_array($roles)) {
             throw new \InvalidArgumentException('Select valid roles in Allowed Roles.');
@@ -84,8 +73,51 @@ final class EmailRedirectSettings {
                 $allowedRoles[\strtolower($role)] = $role;
             }
         }
-        return ['enabled' => $enabled, 'address' => $address, 'allowed_emails' => \array_values($allowedEmails),
+        return ['enabled' => $enabled, 'address' => $address, 'allowed_emails' => $allowedEmails,
             'allowed_roles' => \array_values($allowedRoles)];
+    }
+
+    /** @return array{cc:list<string>,bcc:list<string>} Saved global copy recipients. */
+    public function getGlobalCopies(): array {
+        $raw = $this->options->get(self::COPIES_OPTION, []);
+        $raw = \is_array($raw) ? $raw : [];
+        $copies = [];
+        foreach (['cc', 'bcc'] as $role) {
+            $addresses = $raw[$role] ?? [];
+            $copies[$role] = \is_array($addresses)
+                    ? \array_values(\array_filter($addresses, static fn($address) => \is_string($address) && self::isValidAddress($address)))
+                    : [];
+        }
+        return $copies;
+    }
+
+    /** @return array{cc:list<string>,bcc:list<string>} Validated global copy recipients. */
+    public function sanitizeGlobalCopies(mixed $input): array {
+        if (!\is_array($input)) {
+            throw new \InvalidArgumentException('Invalid Global Copies settings.');
+        }
+        return [
+            'cc' => self::sanitizeAddresses($input['cc'] ?? '', 'Global CC'),
+            'bcc' => self::sanitizeAddresses($input['bcc'] ?? '', 'Global BCC'),
+        ];
+    }
+
+    /** @return list<string> Validated, case-insensitively unique addresses. */
+    private static function sanitizeAddresses(mixed $value, string $label): array {
+        if (!\is_string($value) && !\is_array($value)) {
+            throw new \InvalidArgumentException("Enter valid email addresses in $label.");
+        }
+        $addresses = \is_array($value)
+                ? $value
+                : \preg_split('/[\s,;]+/', \trim($value), -1, PREG_SPLIT_NO_EMPTY);
+        $emails = [];
+        foreach ($addresses as $recipient) {
+            if (!\is_string($recipient) || !self::isValidAddress($recipient)) {
+                throw new \InvalidArgumentException("Each address in $label must be a valid email address.");
+            }
+            $emails[\strtolower($recipient)] = \strtolower($recipient);
+        }
+        return \array_values($emails);
     }
 
     /** Return whether a value is one complete email address. */
