@@ -77,28 +77,34 @@ final class EmailRedirectSettings {
             'allowed_roles' => \array_values($allowedRoles)];
     }
 
-    /** @return array{cc:list<string>,bcc:list<string>} Saved global copy recipients. */
+    /** @return array{cc:list<string>,bcc:list<string>,cc_enabled:bool,bcc_enabled:bool} Saved global copy recipients. */
     public function getGlobalCopies(): array {
         $raw = $this->options->get(self::COPIES_OPTION, []);
         $raw = \is_array($raw) ? $raw : [];
         $copies = [];
+        $enabled = [];
         foreach (['cc', 'bcc'] as $role) {
             $addresses = $raw[$role] ?? [];
             $copies[$role] = \is_array($addresses)
                     ? \array_values(\array_filter($addresses, static fn($address) => \is_string($address) && self::isValidAddress($address)))
                     : [];
+            $enabled[$role . '_enabled'] = !empty($raw[$role . '_enabled'] ?? $copies[$role]);
         }
-        return $copies;
+        return $copies + $enabled;
     }
 
-    /** @return array{cc:list<string>,bcc:list<string>} Validated global copy recipients. */
+    /** @return array{cc:list<string>,bcc:list<string>,cc_enabled:bool,bcc_enabled:bool} Validated global copy recipients. */
     public function sanitizeGlobalCopies(mixed $input): array {
         if (!\is_array($input)) {
             throw new \InvalidArgumentException('Invalid Global Copies settings.');
         }
+        $cc = self::sanitizeAddresses($input['cc'] ?? '', 'Global CC');
+        $bcc = self::sanitizeAddresses($input['bcc'] ?? '', 'Global BCC');
         return [
-            'cc' => self::sanitizeAddresses($input['cc'] ?? '', 'Global CC'),
-            'bcc' => self::sanitizeAddresses($input['bcc'] ?? '', 'Global BCC'),
+            'cc' => $cc,
+            'bcc' => $bcc,
+            'cc_enabled' => !empty($input['cc_enabled'] ?? $cc),
+            'bcc_enabled' => !empty($input['bcc_enabled'] ?? $bcc),
         ];
     }
 

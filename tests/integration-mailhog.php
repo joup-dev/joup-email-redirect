@@ -104,12 +104,16 @@ $destination = $token . '@example.invalid';
 $allowedEmails = 'allowed-' . $token . '@example.invalid';
 $globalCc = 'global-cc-' . $token . '@example.invalid';
 $globalBcc = 'global-bcc-' . $token . '@example.invalid';
-$copySettings = static fn() => ['cc' => [$globalCc], 'bcc' => [$globalBcc]];
+$testCopies = [];
+$copySettings = static function () use (&$testCopies): array {
+    return $testCopies;
+};
 $body = 'Integration message body ' . $token;
 $settings = new EmailRedirectSettings();
 try {
     // Route only this PHP request to a real disposable option; other workers are unaffected.
     add_filter('pre_option_' . EmailRedirectSettings::OPTION, $redirectSettings);
+    add_filter('pre_option_' . EmailRedirectSettings::COPIES_OPTION, $copySettings);
     register_setting($group, $option, ['type' => 'array', 'sanitize_callback' => $registration['sanitize_callback']]);
     add_action('phpmailer_init', $guard, PHP_INT_MAX);
 
@@ -135,11 +139,31 @@ try {
     checkRedirectIntegration($admins !== [], 'An existing administrator is available for Allowed Roles testing');
     $adminEmail = strtolower($admins[0]->user_email);
     wp_set_current_user($admins[0]->ID);
+    $_GET['tab'] = 'global-copies';
     ob_start();
     $adapter->handleRender();
     $html = (string) ob_get_clean();
+    checkRedirectIntegration(str_contains($html, 'tab=global-copies" class="nav-tab nav-tab-active"')
+            && str_contains($html, EmailRedirectSettings::COPIES_OPTION . '[bcc]')
+            && str_contains($html, 'name="_wpnonce"'), 'Copy renders its settings and security fields');
+
+    $_GET['tab'] = 'redirection';
+    ob_start();
+    $adapter->handleRender();
+    $html = (string) ob_get_clean();
+    unset($_GET['tab']);
     checkRedirectIntegration(str_contains($html, 'name="_wpnonce"') && str_contains($html, '[allowed_roles]')
             && str_contains($html, 'Administrator'), 'Configuration form renders saved roles and Settings API security fields');
+
+    unset($_GET['tab']);
+    ob_start();
+    $adapter->handleRender();
+    $html = (string) ob_get_clean();
+    unset($_GET['tab']);
+    checkRedirectIntegration(str_contains($html, 'tab=status" class="nav-tab nav-tab-active"')
+            && str_contains($html, $destination) && str_contains($html, 'Administrator')
+            && strpos($html, 'tab=status') < strpos($html, 'tab=global-copies')
+            && !str_contains($html, '<form'), 'Status appears first and opens by default with a read-only summary');
 
     $ordinary = 'ordinary-' . $token . '@example.invalid';
     checkRedirectIntegration(wp_mail($ordinary, $token . ' ordinary', $body,
@@ -162,15 +186,23 @@ try {
     checkRedirectIntegration(wp_mail($ordinary, $token . ' disabled', $body),
         'WP Mail SMTP accepts a message with redirect disabled');
 
-    add_filter('pre_option_' . EmailRedirectSettings::COPIES_OPTION, $copySettings);
+    $testCopies = ['cc' => [$globalCc], 'bcc' => [$globalBcc]];
     checkRedirectIntegration(wp_mail($ordinary, $token . ' copies-disabled', $body),
         'WP Mail SMTP accepts global copies with redirect disabled');
     update_option($option, $saved, false);
-    checkRedirectIntegration(wp_mail($ordinary, $token . ' copies-redirected', $body),
-        'WP Mail SMTP accepts global copies with redirect enabled');
+    $sendTest = new ReflectionMethod($adapter, 'sendTestEmail');
+    $testInput = ['test_to' => $ordinary, 'test_subject' => $token . ' copies-redirected', 'test_message' => $body];
+    $result = $sendTest->invoke($adapter, $testInput);
+    checkRedirectIntegration($result === ['status' => 'accepted', 'recipients' => [
+        'To: ' . $destination, 'Bcc: ' . $globalBcc, 'Cc: ' . $globalCc,
+    ]], 'Test Email reports the redirected To address and both global copies');
     update_option($option, $blank, false);
-    checkRedirectIntegration(!wp_mail($ordinary, $token . ' copies-suppressed', $body),
-        'Global copies preserve suppression before SMTP');
+    $testInput['test_subject'] = $token . ' copies-suppressed';
+    checkRedirectIntegration($sendTest->invoke($adapter, $testInput) === ['status' => 'blocked', 'recipients' => []],
+        'Test Email reports suppression before SMTP');
+    $testInput['test_to'] = 'invalid';
+    checkRedirectIntegration($sendTest->invoke($adapter, $testInput) === ['status' => 'invalid', 'recipients' => []],
+        'Test Email rejects invalid addresses before sending');
 
     $messages = [];
     for ($attempt = 0; $attempt < 20; ++$attempt) {

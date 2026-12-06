@@ -102,6 +102,11 @@ final class WpEmailRedirect extends EmailRedirect {
     /** Append copies after redirection while preserving existing recipient roles. */
     private function addGlobalCopies(array $mail): array {
         $copies = $this->settings->getGlobalCopies();
+        foreach (['cc', 'bcc'] as $role) {
+            if (!$copies[$role . '_enabled']) {
+                $copies[$role] = [];
+            }
+        }
         if ($copies['cc'] === [] && $copies['bcc'] === []) {
             return $mail;
         }

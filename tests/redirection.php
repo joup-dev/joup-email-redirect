@@ -183,11 +183,12 @@ $copies = $settingsAdapter->sanitizeGlobalCopies([
     'bcc' => "archive@example.com\nHidden@example.com\nHIDDEN@example.com",
 ]);
 check($copies['bcc'] === ['archive@example.com', 'hidden@example.com'], 'Global copies validate and deduplicate addresses');
-$GLOBALS['savedCopies'] = $copies;
+check($copies['cc_enabled'] && $copies['bcc_enabled'], 'Legacy copy lists retain their enabled behavior');
+$GLOBALS['savedCopies'] = ['cc' => $copies['cc'], 'bcc' => $copies['bcc']];
 check($settingsAdapter->sanitizeGlobalCopies(['cc' => 'invalid']) === $copies, 'An invalid global list preserves both saved lists');
 $renderer = new EmailRedirectConfigurationRenderer();
-$html = $renderer->renderTabs(true) . $renderer->renderGlobalCopies($copies, '/options.php', '<input name="nonce">');
-check(str_contains($html, 'tab=global-copies" class="nav-tab nav-tab-active" aria-current="page"')
+$html = $renderer->renderTabs('global-copies') . $renderer->renderGlobalCopies($copies, '/options.php', '<input name="nonce">');
+check(str_contains($html, 'tab=global-copies" class="nav-tab nav-tab-active" aria-current="page">Copy</a>')
         && str_contains($html, EmailRedirectSettings::COPIES_OPTION . '[cc]')
         && str_contains($html, EmailRedirectSettings::COPIES_OPTION . '[bcc]')
         && str_contains($html, '<input name="nonce">'), 'Global Copies has a separate tab and settings form');
@@ -206,3 +207,51 @@ $GLOBALS['savedSettings'] = ['enabled' => true, 'address' => ''];
 $result = $adapter->redirect($mail);
 check($result['headers'] === ['X-Custom: retained'] && $adapter->suppress(null, $result) === false,
         'Global copies do not revive suppressed mail');
+
+$GLOBALS['savedSettings'] = ['enabled' => false];
+foreach (['cc' => 'Bcc', 'bcc' => 'Cc'] as $disabledRole => $remainingHeader) {
+    $GLOBALS['savedCopies'] = $settingsAdapter->sanitizeGlobalCopies([
+        'cc' => 'cc@example.com', 'bcc' => 'bcc@example.com', $disabledRole . '_enabled' => '0',
+    ]);
+    check($settings->getGlobalCopies()[$disabledRole] === [$disabledRole . '@example.com']
+            && !$settings->getGlobalCopies()[$disabledRole . '_enabled'],
+            'Disabling Global ' . strtoupper($disabledRole) . ' preserves its addresses');
+    $result = $adapter->redirect(['to' => 'reader@example.com']);
+    check($result['headers'] === [$remainingHeader . ': ' . strtolower($remainingHeader) . '@example.com'],
+            'Only the enabled global copy list is added to mail');
+    $html = $renderer->renderGlobalCopies($settings->getGlobalCopies(), '/options.php', '');
+    $name = EmailRedirectSettings::COPIES_OPTION . '[' . $disabledRole . '_enabled]';
+    check(str_contains($html, 'type="hidden" name="' . $name . '" value="0"')
+            && str_contains($html, 'type="checkbox" name="' . $name . '" value="1">'),
+            'A disabled copy list renders an unchecked checkbox with an explicit off value');
+}
+
+$html = $renderer->renderTabs('test-email') . $renderer->renderTestEmail('/admin-post.php', 'test_action', '<input name="nonce">', 'Example & Co.', [
+    'status' => 'accepted', 'recipients' => ['To: <tester@example.com>', 'Bcc: archive@example.com'],
+]);
+check(str_contains($html, 'tab=test-email" class="nav-tab nav-tab-active"')
+        && str_contains($html, 'name="test_to"') && str_contains($html, 'name="test_subject"')
+        && str_contains($html, 'value="Test email from Example &amp; Co."')
+        && str_contains($html, 'name="test_message"') && str_contains($html, '<input name="nonce">')
+        && str_contains($html, 'To: &lt;tester@example.com&gt;')
+        && str_contains($html, 'Bcc: archive@example.com'), 'Test Email shows its form and escaped routing results');
+
+$redirect = ['enabled' => true, 'address' => '', 'allowed_emails' => [], 'allowed_roles' => ['administrator']];
+$copies = ['cc' => ['team@example.com'], 'bcc' => ['archive@example.com'], 'cc_enabled' => false, 'bcc_enabled' => true];
+$html = $renderer->renderTabs('status') . $renderer->renderStatus($redirect, $copies, ['administrator' => 'Administrator']);
+check(str_contains($html, 'tab=status" class="nav-tab nav-tab-active"')
+        && str_contains($html, 'Messages with no allowed recipients are discarded.')
+        && str_contains($html, '<td>Administrator</td>')
+        && str_contains($html, 'Global CC</th><td>Off</td>')
+        && str_contains($html, 'On (archive@example.com)'), 'Status shows allowed roles and active copy lists');
+$redirect['allowed_roles'] = [];
+$html = $renderer->renderStatus($redirect, $copies, []);
+check(str_contains($html, 'class="notice notice-error inline"')
+        && str_contains($html, '<strong>Outgoing WordPress mail is blocked.</strong>'),
+        'Status identifies when all mail is blocked');
+$redirect['address'] = 'test@example.com';
+check(str_contains($renderer->renderStatus($redirect, $copies, []), 'Mail goes to the Redirect To address.'),
+        'Status identifies when mail goes to the redirect address');
+$redirect['enabled'] = false;
+check(str_contains($renderer->renderStatus($redirect, $copies, []), 'Mail goes to its original recipients.'),
+        'Status identifies normal delivery when redirection is off');

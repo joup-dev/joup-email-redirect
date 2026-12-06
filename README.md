@@ -9,7 +9,7 @@ Staging sites shouldn't email real customers, and live sites should be able to s
 - **Block all outgoing WordPress mail** on a staging copy of your site.
 - **Archive** outgoing messages, attachments included, by copying them to an inbox you control.
 
-<!-- Screenshot: Settings → Joup MailDirector → Redirection tab -->
+<!-- Screenshot: Settings → Joup MailDirector → Redirect tab -->
 
 ### Why not a mail-logging plugin?
 
@@ -27,7 +27,7 @@ A mail log can help you look up messages in WordPress. MailDirector sends full c
 
 ### Test mail on a staging site
 
-1. On the **Redirection** tab, enter an inbox you control under **Redirect Email**.
+1. On the **Redirect** tab, enter an inbox you control under **Redirect To**.
 2. Leave **Allowed Emails** and **Allowed Roles** empty.
 3. Turn on redirection and save.
 4. Place a test order or request a password reset, then check the test inbox.
@@ -38,15 +38,15 @@ The subject starts with the original To addresses, so you can see who would have
 
 ### Block all outgoing WordPress mail
 
-1. On the **Redirection** tab, turn on redirection.
-2. Leave **Redirect Email**, **Allowed Emails**, and **Allowed Roles** empty, and save.
+1. On the **Redirect** tab, turn on redirection.
+2. Leave **Redirect To**, **Allowed Emails**, and **Allowed Roles** empty, and save.
 
 MailDirector discards messages in this setup. This is useful right after you copy a live site to staging, before you've set up a test inbox.
 
 ### Keep an archive of live mail
 
-1. Open the **Global Copies** tab.
-2. Enter your archive address under **Global BCC** and save.
+1. Open the **Copy** tab.
+2. Enter your archive address under **Global BCC**, check **Enable Global BCC**, and save.
 
 Your archive gets a copy of each outgoing WordPress message and its attachments, even when redirection is off. Use **Global BCC** to keep the archive address hidden. Use **Global CC** when recipients should see the address and be able to reply to it, such as a shared support inbox.
 
@@ -58,7 +58,7 @@ Check your mail provider's delivery logs to see whether the customer's mail serv
 
 ### Run a pilot with selected staff
 
-1. On the **Redirection** tab, enter a **Redirect Email** for everyone else's mail.
+1. On the **Redirect** tab, enter a test address under **Redirect To** for everyone else's mail.
 2. Add staff addresses under **Allowed Emails**, or select a role such as Editor under **Allowed Roles**.
 3. Turn on redirection and save.
 

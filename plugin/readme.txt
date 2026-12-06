@@ -23,7 +23,7 @@ Staging sites shouldn't email real customers. Live sites should be able to show 
 
 **Test email on a staging site.** Place test orders, request password resets, and sign up test users. Every message lands in your test inbox, and the subject shows who would have received it.
 
-**Block all mail from a staging site.** Right after you copy a live site to staging, turn on redirection and leave Redirect Email, Allowed Emails, and Allowed Roles empty. MailDirector discards every message.
+**Block all mail from a staging site.** Right after you copy a live site to staging, turn on redirection and leave Redirect To, Allowed Emails, and Allowed Roles empty. MailDirector discards every message.
 
 **Keep a record of live email.** Add an archive inbox under Global BCC. You get a copy of every order confirmation, member notice, and password reset, with attachments. Recipients can't see the archive address. Use Global CC instead when you want recipients to see an address, such as a shared support inbox.
 
@@ -47,13 +47,13 @@ Redirection only works while MailDirector is active. If you deactivate it, turn 
 = Archive mail on a live site =
 
 1. Leave redirection off.
-2. On the Global Copies tab, enter your archive address under Global BCC and save.
+2. On the Copy tab, enter your archive address under Global BCC, check Enable Global BCC, and save.
 
 Recipients get their mail as usual, and the archive gets a copy.
 
 = Test mail on a staging site =
 
-1. On the Redirection tab, enter a Redirect Email, or leave it blank to discard mail.
+1. On the Redirect tab, enter an address under Redirect To, or leave it blank to discard mail.
 2. Optional: add Allowed Emails or check Allowed Roles for people who should get mail as usual.
 3. Turn on Email Redirection and save.
 
@@ -65,13 +65,13 @@ After either setup, send one test email and confirm it arrived where you expecte
 
 Mail goes to its original recipients. Global CC and BCC addresses still get their copies.
 
-= What happens when Redirect Email is blank? =
+= What happens when Redirect To is blank? =
 
 With redirection on, only allowed recipients get the message. If none remain, MailDirector discards the message and no global copies go out. `wp_mail()` returns false for a discarded message.
 
 = Can one message go to both allowed and redirected recipients? =
 
-Yes. Allowed recipients stay in their original To, CC, or BCC field. Other recipients are replaced by the Redirect Email, or removed if it's blank.
+Yes. Allowed recipients stay in their original To, CC, or BCC field. Other recipients are replaced by the address under Redirect To, or removed if the field is blank.
 
 = Does the subject change? =
 
@@ -97,7 +97,7 @@ No. It doesn't keep a log. To keep a record, add an archive address under Global
 
 = 27.0.3 =
 
-* New: Global Copies tab. Send a copy of every message to site-wide CC or BCC addresses, for example an archive inbox. Copies work whether redirection is on or off.
+* New: Copy tab. Send a copy of every message to site-wide CC or BCC addresses, for example an archive inbox. Copies work whether redirection is on or off.
 
 = 27.0.2 =
 
