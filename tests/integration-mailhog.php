@@ -19,6 +19,7 @@ declare(strict_types=1);
  * Sends only after verifying the transport is MailHog and removes its own messages.
  */
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
 
@@ -35,7 +36,7 @@ function checkRedirectIntegration(bool $condition, string $message): void {
 }
 
 /** Call only the internal MailHog API and reject unsuccessful responses. */
-function redirectMailHog(string $path, string $method = 'GET'): mixed {
+function redirectMailHog(string $path, string $method = 'GET') {
     $response = wp_remote_request('http://mailhog:8025' . $path, [
         'method' => $method, 'timeout' => 5, 'redirection' => 0,
     ]);
@@ -110,7 +111,61 @@ $copySettings = static function () use (&$testCopies): array {
 };
 $body = 'Integration message body ' . $token;
 $settings = new EmailRedirectSettings();
+$testFields = [];
+$testFieldsOption = 'joup_maildirector_test_fields';
+$testFieldsKey = $GLOBALS['wpdb']->get_blog_prefix() . $testFieldsOption;
+$captureTestFields = static function ($result, $userId, $key, $values) use ($testFieldsKey, &$testFields) {
+    if ($key !== $testFieldsKey) {
+        return $result;
+    }
+    $testFields = $values;
+    return true;
+};
+$readTestFields = static function () use (&$testFields): array {
+    return $testFields;
+};
+$flushActivity = null;
+foreach (($wp_filter['shutdown']->callbacks[PHP_INT_MAX] ?? []) as $callback) {
+    $function = $callback['function'];
+    if (is_array($function) && $function[0] instanceof WpEmailActivity && $function[1] === 'flush') {
+        $flushActivity = $function;
+        break;
+    }
+}
+checkRedirectIntegration(is_callable($flushActivity), 'Activity persistence is registered for shutdown');
+$activityTable = $GLOBALS['wpdb']->prefix . WpEmailActivity::TABLE_SUFFIX;
+$schemaOption = 'pre_option_' . WpEmailActivity::SCHEMA_OPTION;
+$schemaUpdate = 'pre_update_option_' . WpEmailActivity::SCHEMA_OPTION;
+$schemaReady = false;
+$legacyActivityId = 0;
+$readSchema = static function () use (&$schemaReady): int {
+    return (int) $schemaReady;
+};
+$markSchema = static function ($newValue, $oldValue) use (&$schemaReady) {
+    $schemaReady = (int) $newValue === 2;
+    return $oldValue;
+};
+$useTemporaryActivity = static function (string $query) use ($activityTable): string {
+    $create = "CREATE TABLE IF NOT EXISTS `$activityTable`";
+    return str_starts_with($query, $create) ? 'CREATE TEMPORARY ' . substr($query, 7) : $query;
+};
 try {
+    add_filter('query', $useTemporaryActivity);
+    add_filter($schemaOption, $readSchema);
+    add_filter($schemaUpdate, $markSchema, 10, 2);
+    register_post_type('joup_mail_activity', ['public' => false]);
+    $legacyActivityId = wp_insert_post([
+        'post_type' => 'joup_mail_activity', 'post_status' => 'private',
+        'post_title' => 'blocked', 'post_content' => $token . ' legacy activity',
+    ]);
+    $migrated = (new WpEmailActivity())->recent('blocked');
+    checkRedirectIntegration($schemaReady && $legacyActivityId > 0
+            && $migrated[0]['details'] === $token . ' legacy activity'
+            && $migrated[0]['recipients'] === [],
+            'The dedicated activity table is initialized and imports older records');
+    $GLOBALS['wpdb']->query("DELETE FROM `$activityTable`");
+    add_filter('update_user_metadata', $captureTestFields, 10, 4);
+    add_filter('get_user_option_' . $testFieldsOption, $readTestFields);
     // Route only this PHP request to a real disposable option; other workers are unaffected.
     add_filter('pre_option_' . EmailRedirectSettings::OPTION, $redirectSettings);
     add_filter('pre_option_' . EmailRedirectSettings::COPIES_OPTION, $copySettings);
@@ -163,7 +218,17 @@ try {
     checkRedirectIntegration(str_contains($html, 'tab=status" class="nav-tab nav-tab-active"')
             && str_contains($html, $destination) && str_contains($html, 'Administrator')
             && strpos($html, 'tab=status') < strpos($html, 'tab=global-copies')
-            && !str_contains($html, '<form'), 'Status appears first and opens by default with a read-only summary');
+            && !str_contains($html, '<form method="post"'), 'Status appears first and opens by default with a read-only summary');
+
+    $_GET['tab'] = 'support';
+    ob_start();
+    $adapter->handleRender();
+    $html = (string) ob_get_clean();
+    unset($_GET['tab']);
+    checkRedirectIntegration(str_contains($html, 'tab=support" class="nav-tab nav-tab-active"')
+            && str_contains($html, get_bloginfo('version')) && str_contains($html, PHP_VERSION)
+            && substr_count($html, 'dashicons-yes') === 3 && !str_contains($html, 'is not supported.'),
+            'Support shows passing requirements for the actual WordPress server');
 
     $ordinary = 'ordinary-' . $token . '@example.invalid';
     checkRedirectIntegration(wp_mail($ordinary, $token . ' ordinary', $body,
@@ -191,18 +256,69 @@ try {
         'WP Mail SMTP accepts global copies with redirect disabled');
     update_option($option, $saved, false);
     $sendTest = new ReflectionMethod($adapter, 'sendTestEmail');
+    if (PHP_VERSION_ID < 80100) {
+        $sendTest->setAccessible(true);
+    }
     $testInput = ['test_to' => $ordinary, 'test_subject' => $token . ' copies-redirected', 'test_message' => $body];
     $result = $sendTest->invoke($adapter, $testInput);
-    checkRedirectIntegration($result === ['status' => 'accepted', 'recipients' => [
-        'To: ' . $destination, 'Bcc: ' . $globalBcc, 'Cc: ' . $globalCc,
-    ]], 'Test Email reports the redirected To address and both global copies');
+    $redirectActivityId = $result['activity_id'] ?? '';
+    unset($result['activity_id']);
+    checkRedirectIntegration(wp_is_uuid($redirectActivityId, 4) && $result === ['status' => 'accepted', 'recipients' => [
+        'To: ' . $destination, 'CC: ' . $globalCc, 'BCC: ' . $globalBcc,
+    ], 'copied' => true, 'original_to' => $ordinary, 'original_gets_copy' => false],
+        'Test Email reports that the original To address was excluded and shows the redirect and both copies');
     update_option($option, $blank, false);
     $testInput['test_subject'] = $token . ' copies-suppressed';
-    checkRedirectIntegration($sendTest->invoke($adapter, $testInput) === ['status' => 'blocked', 'recipients' => []],
-        'Test Email reports suppression before SMTP');
+    $blockedResult = $sendTest->invoke($adapter, $testInput);
+    $blockedActivityId = $blockedResult['activity_id'] ?? '';
+    unset($blockedResult['activity_id']);
+    checkRedirectIntegration(wp_is_uuid($blockedActivityId, 4) && $blockedResult === ['status' => 'blocked', 'recipients' => []],
+        'Test Email reports suppression before SMTP and shows its activity ID');
     $testInput['test_to'] = 'invalid';
     checkRedirectIntegration($sendTest->invoke($adapter, $testInput) === ['status' => 'invalid', 'recipients' => []],
         'Test Email rejects invalid addresses before sending');
+    $_GET['tab'] = 'test-email';
+    ob_start();
+    $adapter->handleRender();
+    $html = (string) ob_get_clean();
+    unset($_GET['tab']);
+    checkRedirectIntegration($testFields === ['to' => $ordinary, 'subject' => $token . ' copies-suppressed', 'message' => $body]
+            && str_contains($html, 'value="' . $ordinary . '"')
+            && str_contains($html, 'value="' . $token . ' copies-suppressed"')
+            && str_contains($html, '>' . $body . '</textarea>'),
+            'Test Email restores the last valid submission after a blocked or invalid attempt');
+
+    do_action('wp_mail_failed', new WP_Error('wp_mail_failed', 'SMTP rejected reporter@example.invalid', [
+        'to' => [$ordinary], 'headers' => ['Cc: ' . $globalCc, 'Bcc: ' . $globalBcc],
+    ]));
+    $activity = new WpEmailActivity();
+    checkRedirectIntegration($activity->recent('') === [], 'Send outcomes are collected before any activity write');
+    $flushActivity();
+    $failures = $activity->recent('failed');
+    $accepted = $activity->recent('accepted');
+    $blocked = $activity->recent('blocked');
+    $expectedRecipients = ['To' => [$destination], 'CC' => [$globalCc], 'BCC' => [$globalBcc]];
+    checkRedirectIntegration(count($accepted) === 7 && $accepted[0]['recipients'] === $expectedRecipients
+            && count(array_unique(array_column($accepted, 'activity_id'))) === 7
+            && $accepted[0]['activity_id'] === $redirectActivityId
+            && count($blocked) === 2 && $blocked[0]['recipients']['To'] === [$ordinary]
+            && $blocked[0]['activity_id'] === $blockedActivityId
+            && count($failures) === 1 && $failures[0]['details'] === 'SMTP rejected [address]'
+            && $failures[0]['recipients'] === ['To' => [$ordinary], 'CC' => [$globalCc], 'BCC' => [$globalBcc]],
+            'Activity stores and filters outcomes with To, CC, and BCC details');
+    $_GET['mail_outcome'] = 'failed';
+    ob_start();
+    $adapter->handleRender();
+    $html = (string) ob_get_clean();
+    unset($_GET['mail_outcome']);
+    checkRedirectIntegration(str_contains($html, 'Recent Email Activity')
+            && str_contains($html, 'value="failed" selected')
+            && str_contains($html, 'SMTP rejected [address]')
+            && str_contains($html, '<strong>To:</strong> ' . $ordinary)
+            && str_contains($html, '<strong>CC:</strong> ' . $globalCc)
+            && str_contains($html, '<strong>BCC:</strong> ' . $globalBcc)
+            && !str_contains($html, 'Mail was sent but delivery cannot be confirmed.'),
+            'Status filters the activity table and displays recipient roles');
 
     $messages = [];
     for ($attempt = 0; $attempt < 20; ++$attempt) {
@@ -250,9 +366,93 @@ try {
                 'SMTP delivers both global copies and keeps Bcc out of message headers for ' . $case);
     }
     foreach ($messages as $message) {
-        checkRedirectIntegration(str_contains($message['Content']['Body'], $body), 'Delivered body is preserved');
+        checkRedirectIntegration(str_contains($message['Content']['Body'], $body)
+                && !in_array('x-joup-email-director-activity-id',
+                    array_map('strtolower', array_keys($message['Content']['Headers'])), true),
+                'Delivered body is preserved and the internal activity ID stays out of SMTP headers');
+    }
+    $tracker = new WpEmailActivity();
+    $first = $tracker->assignAttemptId(['to' => $ordinary, 'subject' => 'Same subject', 'message' => $body,
+        'headers' => ['Cc: ' . $globalCc]]);
+    $second = $tracker->assignAttemptId(['to' => $ordinary, 'subject' => 'Same subject', 'message' => $body,
+        'headers' => ['Bcc: ' . $globalBcc]]);
+    $firstId = WpEmailActivity::attemptId($first);
+    $secondId = WpEmailActivity::attemptId($second);
+    $tracker->observe(null, $first);
+    $tracker->observe(null, $second);
+    $tracker->failed(new WP_Error('wp_mail_failed', 'First error', [
+        'headers' => ['X-Joup-Email-Director-Activity-ID' => $firstId],
+    ]));
+    $tracker->failed(new WP_Error('wp_mail_failed', 'Second error', [
+        'headers' => ['X-Joup-Email-Director-Activity-ID' => $secondId],
+    ]));
+    $tracker->flush();
+    $failures = $tracker->recent('failed');
+    checkRedirectIntegration($firstId !== $secondId && $failures[0]['activity_id'] === $secondId
+            && $failures[0]['recipients']['BCC'] === [$globalBcc] && $failures[1]['activity_id'] === $firstId
+            && $failures[1]['recipients']['CC'] === [$globalCc],
+            'Identical subjects and bodies retain separate activity IDs and recipient details');
+
+    update_option($option, $disabled, false);
+    $writes = 0;
+    $throwOnWrite = false;
+    $erasers = apply_filters('wp_privacy_personal_data_erasers', []);
+    $erase = $erasers['joup-maildirector-activity']['callback'];
+    do_action('wp_mail_failed', new WP_Error('wp_mail_failed', 'SMTP rejected the message', [
+        'to' => [$ordinary, $destination],
+        'headers' => ['Cc: ' . strtoupper($ordinary) . ', ' . $globalCc, 'Bcc: ' . $ordinary . ', ' . $globalBcc],
+    ]));
+    $flushActivity();
+    $beforeErasure = $activity->recent('failed')[0];
+    $erasure = $erase(strtoupper($ordinary), 1);
+    $afterErasure = $activity->recent('failed')[0];
+    checkRedirectIntegration($erasure === ['items_removed' => true, 'items_retained' => false, 'messages' => [], 'done' => true]
+            && $afterErasure['recipients'] === ['To' => [$destination], 'CC' => [$globalCc], 'BCC' => [$globalBcc]]
+            && array_replace($afterErasure, ['recipients' => $beforeErasure['recipients']]) === $beforeErasure
+            && $erase($ordinary, 1) === ['items_removed' => false, 'items_retained' => false, 'messages' => [], 'done' => true],
+            'WordPress privacy erasure removes the address from every recipient role and preserves the mail outcome');
+
+    $failActivityWrite = static function (string $sql) use ($activityTable, &$writes, &$throwOnWrite): string {
+        if (str_starts_with($sql, "INSERT INTO `$activityTable`")) {
+            ++$writes;
+            if ($throwOnWrite) {
+                throw new RuntimeException('Simulated activity write exception');
+            }
+            return 'INSERT INTO `joup_test_activity_nonexistent` (missing) VALUES (1)';
+        }
+        return $sql;
+    };
+    add_filter('query', $failActivityWrite);
+    try {
+        $subject = $token . ' failed-log';
+        checkRedirectIntegration(wp_mail($ordinary, $subject, $body) && $writes === 0,
+            'Mail sends before the activity database is accessed');
+        $flushActivity();
+        $delivered = array_filter(redirectTestMessages($token), static fn(array $mail): bool =>
+            ($mail['Content']['Headers']['Subject'][0] ?? '') === $subject);
+        checkRedirectIntegration($writes === 1 && count($delivered) === 1,
+            'A failed activity database write leaves the SMTP send successful');
+        $throwOnWrite = true;
+        $previousSuppression = $GLOBALS['wpdb']->suppress_errors;
+        checkRedirectIntegration(wp_mail($ordinary, $token . ' thrown-log', $body),
+            'Mail sends successfully when its activity write will throw');
+        $flushActivity();
+        checkRedirectIntegration($writes === 2 && $GLOBALS['wpdb']->suppress_errors === $previousSuppression,
+            'An activity exception is contained and the database error setting is restored');
+    } finally {
+        remove_filter('query', $failActivityWrite);
     }
 } finally {
+    if ($legacyActivityId > 0) {
+        wp_delete_post($legacyActivityId, true);
+    }
+    unregister_post_type('joup_mail_activity');
+    remove_filter('query', $useTemporaryActivity);
+    remove_filter($schemaOption, $readSchema);
+    remove_filter($schemaUpdate, $markSchema);
+    $GLOBALS['wpdb']->query("DROP TEMPORARY TABLE IF EXISTS `$activityTable`");
+    remove_filter('update_user_metadata', $captureTestFields);
+    remove_filter('get_user_option_' . $testFieldsOption, $readTestFields);
     remove_filter('pre_option_' . EmailRedirectSettings::COPIES_OPTION, $copySettings);
     remove_action('phpmailer_init', $guard, PHP_INT_MAX);
     remove_filter('pre_option_' . EmailRedirectSettings::OPTION, $redirectSettings);

@@ -21,12 +21,12 @@ use JOUP\EmailRedirect\Infrastructure\Persistence\Options\Options;
 final class WpOptions extends Options {
 
     /** @inheritDoc */
-    public function get(string $name, mixed $default = null): mixed {
+    public function get(string $name, $default = null) {
         return \get_option($name, $default);
     }
 
     /** @inheritDoc */
-    public function set(string $name, mixed $value): bool {
+    public function set(string $name, $value): bool {
         return \update_option($name, $value);
     }
 

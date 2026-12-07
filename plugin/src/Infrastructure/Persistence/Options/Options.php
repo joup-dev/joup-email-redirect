@@ -29,10 +29,10 @@ abstract class Options {
             }
             return new $implementation();
         }
-        return match (\defined('JOUP_EMAIL_REDIRECT_PLATFORM') ? \constant('JOUP_EMAIL_REDIRECT_PLATFORM') : null) {
-            'wp' => new WpOptions(),
-            default => throw new \RuntimeException('Missing or unsupported JOUP_EMAIL_REDIRECT_PLATFORM for Options.'),
-        };
+        if (\defined('JOUP_EMAIL_REDIRECT_PLATFORM') && \constant('JOUP_EMAIL_REDIRECT_PLATFORM') === 'wp') {
+            return new WpOptions();
+        }
+        throw new \RuntimeException('Missing or unsupported JOUP_EMAIL_REDIRECT_PLATFORM for Options.');
     }
 
     /**
@@ -42,7 +42,7 @@ abstract class Options {
      * @param mixed $default Value returned when the option does not exist.
      * @return mixed Stored value or the supplied default.
      */
-    abstract public function get(string $name, mixed $default = null): mixed;
+    abstract public function get(string $name, $default = null);
 
     /**
      * Create or replace an option.
@@ -51,7 +51,7 @@ abstract class Options {
      * @param mixed $value New option value.
      * @return bool True when changed; false when unchanged or persistence failed.
      */
-    abstract public function set(string $name, mixed $value): bool;
+    abstract public function set(string $name, $value): bool;
 
     /**
      * Delete an option.

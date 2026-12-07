@@ -37,3 +37,26 @@ bash tests/integration-mailhog.sh
 The test uses real WordPress settings validation/persistence and WP Mail SMTP delivery, then verifies the SMTP envelopes, headers, subjects, and bodies captured by MailHog. It covers redirection, allowed email addresses, allowed roles, disabled redirect, invalid configuration, and the configuration form's security fields. When an Officer role exists, it also verifies name-to-slug resolution for that role.
 
 Settings are saved to a disposable option visible only to this test request. Existing configuration and user roles are not changed. Only messages carrying the test's unique token are deleted during cleanup. The test refuses delivery unless the configured and actual SMTP transport is local MailHog.
+
+### Test WordPress compatibility
+
+From the Joup.dev repository’s `docker` folder:
+
+| Command | Runtime |
+| --- | --- |
+| `./docker.ps1 minimum` | WordPress 5.9, PHP 7.4, MySQL 5.6 |
+| `./docker.ps1 recommended` | Latest stable WordPress, PHP 8.3, MySQL 8.4, HTTPS |
+| `./docker.ps1 prerelease` | Latest published WordPress beta or release candidate, PHP 8.3, MySQL 8.4, HTTPS |
+
+Setup mounts all Joup plugins, creates the local `admin` / `admin` account, and configures WP Mail SMTP, [MailHog](http://127.0.0.1:8225), [phpMyAdmin](http://127.0.0.1:8281), and cron. Each profile uses its own volumes. Joup plugins with higher PHP or WordPress requirements stay inactive on the minimum profile.
+
+Every profile serves WordPress at [localhost:8180](http://localhost:8180).
+
+With the desired profile running, run the integration suite from the `docker` folder. This example uses the minimum profile:
+
+```sh
+docker compose -p maildirector-minimum-mysql56 -f test-stack.yaml -f minimum/compose.yaml \
+  exec -T -u www-data wordpress wp --skip-themes eval 'require "/var/www/plugin-tests/joup-email-redirect/tests/integration-mailhog.php";'
+```
+
+For a modern profile, use project `maildirector-recommended` or `maildirector-prerelease`, the matching `recommended/compose.yaml` or `prerelease/compose.yaml` before `exec`.

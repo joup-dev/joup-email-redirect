@@ -3,13 +3,13 @@
 /**
  * Plugin Name: Joup MailDirector
  * Description: Redirect WordPress outgoing email to one configured address.
- * Version: 27.0.3
+ * Version: 27.1.0
  * Author: Joup
  * Author URI: https://joup.dev/
- * Requires at least: 5.7
+ * Requires at least: 5.9
  * Plugin Slug: joup-email-redirect
  * Text Domain: joup-email-redirect
- * Requires PHP: 8.1
+ * Requires PHP: 7.4
  * License: MIT
  * License URI: https://opensource.org/license/mit
  * Copyright John Upchurch
@@ -20,13 +20,14 @@
 declare(strict_types=1);
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
 
 if (!defined('ABSPATH')) {
     exit;
 }
-define('JOUP_EMAIL_REDIRECT_PLUGIN_VERSION', '27.0.3');
+define('JOUP_EMAIL_REDIRECT_PLUGIN_VERSION', '27.1.0');
 if (!defined('JOUP_EMAIL_REDIRECT_PLATFORM')) {
     define('JOUP_EMAIL_REDIRECT_PLATFORM', 'wp');
 }
@@ -43,5 +44,6 @@ if (!defined('JOUP_EMAIL_REDIRECT_PLATFORM')) {
     require_once $autoload;
     $settings = new EmailRedirectSettings();
     EmailRedirect::create($settings);
+    (new WpEmailActivity())->register();
     EmailRedirectConfiguration::create($settings);
 })();

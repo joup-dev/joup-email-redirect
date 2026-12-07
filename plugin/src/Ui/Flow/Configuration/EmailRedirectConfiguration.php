@@ -32,10 +32,10 @@ abstract class EmailRedirectConfiguration {
         if (!\defined('JOUP_EMAIL_REDIRECT_PLATFORM')) {
             throw new \RuntimeException('JOUP_EMAIL_REDIRECT_PLATFORM must be defined before creating the settings adapter.');
         }
-        $adapter = match (\constant('JOUP_EMAIL_REDIRECT_PLATFORM')) {
-            'wp' => new WpEmailRedirectSettingsAdapter($settings),
-            default => throw new \RuntimeException('Unsupported JOUP_EMAIL_REDIRECT_PLATFORM for Joup MailDirector settings.'),
-        };
+        if (\constant('JOUP_EMAIL_REDIRECT_PLATFORM') !== 'wp') {
+            throw new \RuntimeException('Unsupported JOUP_EMAIL_REDIRECT_PLATFORM for Joup MailDirector settings.');
+        }
+        $adapter = new WpEmailRedirectSettingsAdapter($settings);
         $adapter->register();
         return $adapter;
     }

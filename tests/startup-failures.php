@@ -13,6 +13,8 @@
 
 declare(strict_types=1);
 
+require __DIR__ . '/compat.php';
+
 /** Run with: php plugins/joup-email-redirect/tests/startup-failures.php */
 if (!isset($argv[1])) {
     foreach (['healthy', 'missing', 'broken', 'unsupported'] as $mode) {

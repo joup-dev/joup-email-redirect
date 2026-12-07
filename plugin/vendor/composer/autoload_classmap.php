@@ -8,6 +8,7 @@ $baseDir = dirname($vendorDir);
 return array(
     'Composer\\InstalledVersions' => $vendorDir . '/composer/InstalledVersions.php',
     'JOUP\\EmailRedirect\\Application\\Settings\\EmailRedirectSettings' => $baseDir . '/src/Application/Settings/EmailRedirectSettings.php',
+    'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Activity\\Wp\\WpEmailActivity' => $baseDir . '/src/Infrastructure/Mail/Activity/Wp/WpEmailActivity.php',
     'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Redirect\\Adapter\\Wp\\WpEmailRedirect' => $baseDir . '/src/Infrastructure/Mail/Redirect/Adapter/Wp/WpEmailRedirect.php',
     'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Redirect\\EmailRedirect' => $baseDir . '/src/Infrastructure/Mail/Redirect/EmailRedirect.php',
     'JOUP\\EmailRedirect\\Infrastructure\\Persistence\\Options\\Options' => $baseDir . '/src/Infrastructure/Persistence/Options/Options.php',

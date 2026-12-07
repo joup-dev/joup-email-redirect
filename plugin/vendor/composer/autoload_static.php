@@ -23,6 +23,7 @@ class ComposerStaticInit2b5d2878aaf09ee0c4ad92629d49bef2
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
         'JOUP\\EmailRedirect\\Application\\Settings\\EmailRedirectSettings' => __DIR__ . '/../..' . '/src/Application/Settings/EmailRedirectSettings.php',
+        'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Activity\\Wp\\WpEmailActivity' => __DIR__ . '/../..' . '/src/Infrastructure/Mail/Activity/Wp/WpEmailActivity.php',
         'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Redirect\\Adapter\\Wp\\WpEmailRedirect' => __DIR__ . '/../..' . '/src/Infrastructure/Mail/Redirect/Adapter/Wp/WpEmailRedirect.php',
         'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Redirect\\EmailRedirect' => __DIR__ . '/../..' . '/src/Infrastructure/Mail/Redirect/EmailRedirect.php',
         'JOUP\\EmailRedirect\\Infrastructure\\Persistence\\Options\\Options' => __DIR__ . '/../..' . '/src/Infrastructure/Persistence/Options/Options.php',

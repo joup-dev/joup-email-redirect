@@ -23,10 +23,10 @@ abstract class EmailRedirect {
 
     /** Create and register the configured platform mail redirect implementation. */
     public static function create(EmailRedirectSettings $settings): self {
-        $adapter = match (\defined('JOUP_EMAIL_REDIRECT_PLATFORM') ? \constant('JOUP_EMAIL_REDIRECT_PLATFORM') : null) {
-            'wp' => new WpEmailRedirect($settings),
-            default => throw new \RuntimeException('Missing or unsupported JOUP_EMAIL_REDIRECT_PLATFORM for mail redirect.'),
-        };
+        if (!\defined('JOUP_EMAIL_REDIRECT_PLATFORM') || \constant('JOUP_EMAIL_REDIRECT_PLATFORM') !== 'wp') {
+            throw new \RuntimeException('Missing or unsupported JOUP_EMAIL_REDIRECT_PLATFORM for mail redirect.');
+        }
+        $adapter = new WpEmailRedirect($settings);
         $adapter->register();
         return $adapter;
     }

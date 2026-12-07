@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace JOUP\EmailRedirect\Ui\Flow\Configuration\Adapter\Settings\Wp;
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Render\EmailRedirectConfigurationRenderer;
 
@@ -28,10 +29,15 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
 
     private const TEST_ACTION = 'joup_maildirector_test';
 
+    private const TEST_FIELDS_OPTION = 'joup_maildirector_test_fields';
+
     private const CAPABILITY = 'manage_options';
 
+    private EmailRedirectSettings $settings;
+
     /** @param EmailRedirectSettings $settings Saved configuration. */
-    public function __construct(private EmailRedirectSettings $settings) {
+    public function __construct(EmailRedirectSettings $settings) {
+        $this->settings = $settings;
     }
 
     /** Register WordPress settings and administrator menu hooks. */
@@ -63,7 +69,7 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
     }
 
     /** Validate submissions and translate application errors into WordPress notices. */
-    public function sanitize(mixed $input): array {
+    public function sanitize($input): array {
         try {
             $settings = $this->settings->sanitize($input);
             $resolved = [];
@@ -90,7 +96,7 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
     }
 
     /** Keep the previous copy lists if either submitted list is invalid. */
-    public function sanitizeGlobalCopies(mixed $input): array {
+    public function sanitizeGlobalCopies($input): array {
         try {
             return $this->settings->sanitizeGlobalCopies($input);
         } catch (\InvalidArgumentException $error) {
@@ -113,7 +119,7 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
         exit;
     }
 
-    /** @return array{status:string,recipients:list<string>} The test outcome and recipients after filtering. */
+    /** @return array{status:string,recipients:list<string>,original_to?:string,original_gets_copy?:bool,activity_id?:string,copied?:bool} The test outcome and recipients after filtering. */
     private function sendTestEmail(array $input): array {
         $to = \is_string($input['test_to'] ?? null) ? \trim($input['test_to']) : '';
         $subject = \is_string($input['test_subject'] ?? null) ? \trim($input['test_subject']) : '';
@@ -122,38 +128,62 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
             return ['status' => 'invalid', 'recipients' => []];
         }
 
+        \update_user_option(\get_current_user_id(), self::TEST_FIELDS_OPTION, \wp_slash([
+            'to' => $to, 'subject' => $subject, 'message' => $message,
+        ]));
+
         $recipients = [];
         $blocked = false;
         $observed = false;
-        $observe = static function ($decision, array $mail) use (&$observed, &$recipients, &$blocked, $message) {
-            if (!$observed && ($mail['message'] ?? null) === $message) {
+        $activityId = null;
+        $captureId = static function (array $mail) use (&$activityId, $to, $subject, $message): array {
+            if ($activityId === null && ($mail['to'] ?? null) === $to
+                    && ($mail['subject'] ?? null) === $subject && ($mail['message'] ?? null) === $message) {
+                $activityId = WpEmailActivity::attemptId($mail);
+            }
+            return $mail;
+        };
+        $observe = static function ($decision, array $mail) use (&$observed, &$recipients, &$blocked, &$activityId) {
+            if (!$observed && $activityId !== null && WpEmailActivity::attemptId($mail) === $activityId) {
                 $observed = true;
                 $blocked = $decision === false;
-                $to = \implode(', ', (array) ($mail['to'] ?? []));
-                if ($to !== '') {
-                    $recipients[] = 'To: ' . $to;
-                }
-                foreach ((array) ($mail['headers'] ?? []) as $header) {
-                    foreach (\preg_split('/\r\n|\r|\n/', $header) as $line) {
-                        if (\preg_match('/^[ \t]*(?:to|cc|bcc)\s*:\s*\S/i', $line)) {
-                            $recipients[] = \trim($line);
-                        }
-                    }
-                }
+                $recipients = WpEmailActivity::recipients($mail);
             }
             return $decision;
         };
+        \add_filter('wp_mail', $captureId, PHP_INT_MIN);
         \add_filter('pre_wp_mail', $observe, PHP_INT_MAX, 2);
         try {
             $accepted = \wp_mail($to, $subject, $message);
         } catch (\Throwable $error) {
             $accepted = false;
         } finally {
+            \remove_filter('wp_mail', $captureId, PHP_INT_MIN);
             \remove_filter('pre_wp_mail', $observe, PHP_INT_MAX);
         }
 
         $status = $accepted ? 'accepted' : ($blocked ? 'blocked' : 'failed');
-        return ['status' => $status, 'recipients' => $recipients];
+        $result = ['status' => $status, 'recipients' => []];
+        if ($activityId !== null) {
+            $result['activity_id'] = $activityId;
+        }
+        foreach ($recipients as $role => $addresses) {
+            if ($addresses !== []) {
+                $result['recipients'][] = $role . ': ' . \implode(', ', $addresses);
+            }
+        }
+        if ($accepted && $observed && $result['recipients'] !== []) {
+            $copies = \array_merge($recipients['CC'], $recipients['BCC']);
+            if ($copies !== []) {
+                $result['copied'] = true;
+            }
+            $original = \strtolower($to);
+            if (!\in_array($original, \array_map('strtolower', $recipients['To']), true)) {
+                $result['original_to'] = $to;
+                $result['original_gets_copy'] = \in_array($original, \array_map('strtolower', $copies), true);
+            }
+        }
+        return $result;
     }
 
     private function testResultKey(string $token): string {
@@ -171,12 +201,14 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
                 \delete_transient($key);
             }
         }
+        $values = \get_user_option(self::TEST_FIELDS_OPTION);
         return $renderer->renderTestEmail(
             \admin_url('admin-post.php'),
             self::TEST_ACTION,
             \wp_nonce_field(self::TEST_ACTION, '_wpnonce', false, false),
             \wp_specialchars_decode(\get_bloginfo('name'), ENT_QUOTES),
-            $result
+            $result,
+            \is_array($values) ? $values : []
         );
     }
 
@@ -186,17 +218,23 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
             \wp_die('You do not have permission to manage Joup MailDirector.', '', ['response' => 403]);
             return;
         }
-        $tab = match ($_GET['tab'] ?? '') {
-            'redirection' => 'redirection',
-            'test-email' => 'test-email',
-            'global-copies' => 'global-copies',
-            default => 'status',
-        };
+        $requestedTab = $_GET['tab'] ?? '';
+        $tab = \in_array($requestedTab, ['redirection', 'test-email', 'global-copies', 'support'], true) ? $requestedTab : 'status';
         $renderer = new EmailRedirectConfigurationRenderer();
         if ($tab === 'test-email') {
             $content = $this->renderTestTab($renderer);
+        } elseif ($tab === 'support') {
+            global $wpdb;
+            $content = $renderer->renderSupport(\get_bloginfo('version'), PHP_VERSION, (string) $wpdb->db_server_info());
         } elseif ($tab === 'status') {
             $content = $renderer->renderStatus($this->settings->get(), $this->settings->getGlobalCopies(), \wp_roles()->role_names);
+            $filter = $_GET['mail_outcome'] ?? '';
+            $filter = \is_string($filter) && isset(WpEmailActivity::OUTCOMES[$filter]) ? $filter : '';
+            $content .= $renderer->renderActivity(
+                (new WpEmailActivity())->recent($filter),
+                WpEmailActivity::OUTCOMES,
+                $filter
+            );
         } else {
             $copies = $tab === 'global-copies';
             \settings_errors($copies ? EmailRedirectSettings::COPIES_OPTION : EmailRedirectSettings::OPTION);

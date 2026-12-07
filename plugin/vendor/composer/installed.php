@@ -3,7 +3,7 @@
         'name' => 'joup/emailredirect',
         'pretty_version' => 'dev-main',
         'version' => 'dev-main',
-        'reference' => '34fbef9f394e6a6ffadc8c8671318d1039f0143d',
+        'reference' => 'b136126645b32d463c11f5d9b8fdf54257fd1917',
         'type' => 'project',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         'joup/emailredirect' => array(
             'pretty_version' => 'dev-main',
             'version' => 'dev-main',
-            'reference' => '34fbef9f394e6a6ffadc8c8671318d1039f0143d',
+            'reference' => 'b136126645b32d463c11f5d9b8fdf54257fd1917',
             'type' => 'project',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

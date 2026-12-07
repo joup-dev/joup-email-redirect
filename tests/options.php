@@ -21,12 +21,12 @@ use JOUP\EmailRedirect\Infrastructure\Persistence\Options\Wp\WpOptions;
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
 
 /** Supply named WordPress option values while preserving stored nulls. */
-function get_option(string $name, mixed $default = false): mixed {
+function get_option(string $name, $default = false) {
     return array_key_exists($name, $GLOBALS['storedOptions'] ?? []) ? $GLOBALS['storedOptions'][$name] : $default;
 }
 
 /** Emulate changed and unchanged option writes. */
-function update_option(string $name, mixed $value): bool {
+function update_option(string $name, $value): bool {
     if (array_key_exists($name, $GLOBALS['storedOptions'] ?? []) && $GLOBALS['storedOptions'][$name] === $value) {
         return false;
     }
@@ -66,12 +66,12 @@ check(!$options->delete('first'), 'Deleting an absent option reports no deletion
 /** Supply test configuration through the factory implementation override. */
 class TestOptions extends Options {
     /** @inheritDoc */
-    public function get(string $name, mixed $default = null): mixed {
+    public function get(string $name, $default = null) {
         return $name === EmailRedirectSettings::OPTION ? ['enabled' => true, 'address' => 'test@example.com'] : $default;
     }
 
     /** @inheritDoc */
-    public function set(string $name, mixed $value): bool { return false; }
+    public function set(string $name, $value): bool { return false; }
 
     /** @inheritDoc */
     public function delete(string $name): bool { return false; }

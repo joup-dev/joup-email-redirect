@@ -16,13 +16,17 @@ declare(strict_types=1);
 namespace JOUP\EmailRedirect\Infrastructure\Mail\Redirect\Adapter\Wp;
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
 
 /** Replace WordPress mail recipients before the configured mail transport sends. */
 final class WpEmailRedirect extends EmailRedirect {
 
+    private EmailRedirectSettings $settings;
+
     /** @param EmailRedirectSettings $settings Saved configuration. */
-    public function __construct(private EmailRedirectSettings $settings) {
+    public function __construct(EmailRedirectSettings $settings) {
+        $this->settings = $settings;
     }
 
     /** Register late so normal mail filters run before recipient replacement. */
@@ -43,6 +47,7 @@ final class WpEmailRedirect extends EmailRedirect {
         }
         $allowedEmails = \array_fill_keys(\array_map('strtolower', $settings['allowed_emails']), true);
         $redirect = false;
+        $originalMail = $mail;
         $originalTo = $this->recipientAddresses($mail['to'] ?? []);
         $to = $this->allowedRecipients($mail['to'] ?? [], $allowedEmails, $redirect, $settings);
         $clean = [];
@@ -70,7 +75,11 @@ final class WpEmailRedirect extends EmailRedirect {
         $to = \array_values(\array_unique($to));
         $mail['to'] = \count($to) === 1 ? $to[0] : $to;
         $mail['headers'] = $clean;
-        return $this->shouldSuppress($mail, $settings) ? $mail : $this->addGlobalCopies($mail);
+        if ($this->shouldSuppress($mail, $settings)) {
+            $mail['joup_maildirector_blocked_recipients'] = WpEmailActivity::recipients($originalMail);
+            return $mail;
+        }
+        return $this->addGlobalCopies($mail);
     }
 
     /**
@@ -84,7 +93,11 @@ final class WpEmailRedirect extends EmailRedirect {
         if ($result !== null) {
             return $result;
         }
-        return $this->shouldSuppress($mail, $this->settings->get()) ? false : null;
+        if (!$this->shouldSuppress($mail, $this->settings->get())) {
+            return null;
+        }
+        \do_action(WpEmailActivity::BLOCKED_HOOK, $mail['joup_maildirector_blocked_recipients'] ?? [], WpEmailActivity::attemptId($mail));
+        return false;
     }
 
     private function shouldSuppress(array $mail, array $settings): bool {
@@ -145,7 +158,7 @@ final class WpEmailRedirect extends EmailRedirect {
     }
 
     /** @return list<string> Unfolded headers for recipient processing. */
-    private function headerLines(string|array $headers): array {
+    private function headerLines($headers): array {
         $headers = \is_array($headers) ? $headers : [$headers];
         $lines = [];
         foreach ($headers as $header) {
@@ -172,7 +185,7 @@ final class WpEmailRedirect extends EmailRedirect {
      * @param array $settings Allowed recipient role slugs.
      * @return list<string> Allowed recipients that should receive the message normally.
      */
-    private function allowedRecipients(string|array $recipients, array $allowedEmails, bool &$redirect, array $settings): array {
+    private function allowedRecipients($recipients, array $allowedEmails, bool &$redirect, array $settings): array {
         $kept = [];
         foreach ($this->recipientAddresses($recipients) as $address) {
             if (isset($allowedEmails[\strtolower($address)]) || $this->isAllowedUser($address, $settings)) {
@@ -208,7 +221,7 @@ final class WpEmailRedirect extends EmailRedirect {
      * @param string|array $recipients Original recipient list, optionally with display names.
      * @return list<string> Addresses with header line breaks removed.
      */
-    private function recipientAddresses(string|array $recipients): array {
+    private function recipientAddresses($recipients): array {
         $addresses = [];
         foreach ((array) $recipients as $list) {
             foreach (\str_getcsv((string) $list, ',', '"', '') as $recipient) {

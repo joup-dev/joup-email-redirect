@@ -1,23 +1,29 @@
 === Joup MailDirector ===
 Contributors: joup
-Tags: email, email testing, staging, bcc, wp_mail
-Requires at least: 5.7
-Requires PHP: 8.1
+Tags: email, email testing, staging, bcc, email log
+Requires at least: 5.9
+Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 27.0.3
+Stable tag: 27.1.0
 License: MIT
 License URI: https://opensource.org/license/mit
 
-Send staging email to a test inbox, let selected staff through, and keep BCC copies of outgoing WordPress mail.
+Redirect staging email to a test inbox, send a test email, check whether WordPress mail is being sent, and keep BCC copies.
 
 == Description ==
 
-Staging sites shouldn't email real customers. Live sites should be able to show what they sent. MailDirector does both, and it works with the mail setup you already have, including WP Mail SMTP.
+Staging sites shouldn't email real customers. When mail stops arriving on a live site, you need to know whether WordPress sent it. MailDirector handles both, and it works with the mail setup you already have, including WP Mail SMTP.
 
-* **Redirect** all WordPress email to one test inbox. Each subject shows who the message was meant for: `[customer@example.com] Order confirmed`
-* **Let selected people through** by email address or WordPress role. Everyone else's mail goes to the test inbox.
-* **Block all outgoing mail** from a staging copy of your site.
-* **Archive** your site's outgoing WordPress mail, attachments included, by copying it to an inbox you control.
+Try it before you install: click Live Preview to explore the settings in a sandbox site.
+
+= Features =
+
+* **Keep staging mail away from customers.** Send WordPress mail to a test inbox, or block it entirely. Let selected email addresses or roles receive mail as usual. Redirected subjects show who each message was meant for.
+* **See where mail is going.** The Status tab shows at a glance whether mail is allowed, redirected, or blocked, and whether copies are on.
+* **Find out what happened to a message.** The Recent Email Activity log records the last 100 results for WordPress mail, including order notices, password resets, and test emails. Filter by Accepted, Failed, or Blocked, and check the To, CC, and BCC addresses.
+* **Send a test email.** Send a real message through your current mail setup, see where it was routed, and use its Activity ID to find it in the log.
+* **Keep copies of outgoing mail.** Add site-wide CC or BCC addresses, attachments included. Use BCC for a private archive. Turn either list off without clearing its addresses.
+* **Check your server.** The Support tab compares your WordPress, PHP, and database versions with MailDirector's requirements.
 
 = Use cases =
 
@@ -27,7 +33,7 @@ Staging sites shouldn't email real customers. Live sites should be able to show 
 
 **Keep a record of live email.** Add an archive inbox under Global BCC. You get a copy of every order confirmation, member notice, and password reset, with attachments. Recipients can't see the archive address. Use Global CC instead when you want recipients to see an address, such as a shared support inbox.
 
-**Check a report of missing mail.** When a customer says an email never arrived, search your archive for their address or order number. The copy shows what your site sent and who it was addressed to. It can't show whether the customer received it; your mail service's delivery logs show what happened after the message left your site.
+**Diagnose mail problems.** When email seems to stop working, check Status to see which rules are active, send a Test Email, and find its result in Recent Email Activity. A Failed result shows the error your mail setup reported. Accepted means your mail setup reported a successful send. Check your mail provider's logs for delivery details.
 
 **Run a staff pilot.** Allow selected email addresses, or a role such as Editor or Shop Manager. Those people get mail as usual. Everyone else's mail goes to the test inbox.
 
@@ -40,6 +46,8 @@ MailDirector changes recipients before your mail plugin or server sends the mess
 Redirection only works while MailDirector is active. If you deactivate it, turn redirection off, or the plugin fails to load, mail goes to the original recipients.
 
 == Installation ==
+
+MailDirector requires MySQL 5.6 or newer or MariaDB 10.6 or newer.
 
 1. Go to Plugins > Add New, search for "Joup MailDirector", then install and activate it. Or upload the plugin ZIP under Plugins > Add New > Upload Plugin, or copy the joup-email-redirect folder into wp-content/plugins.
 2. Open Settings > Joup MailDirector and follow one of the setups below.
@@ -57,13 +65,13 @@ Recipients get their mail as usual, and the archive gets a copy.
 2. Optional: add Allowed Emails or check Allowed Roles for people who should get mail as usual.
 3. Turn on Email Redirection and save.
 
-After either setup, send one test email and confirm it arrived where you expected.
+After either setup, check Status to see the active rules. Use Test Email to send a message and check where it was routed. Look for the same Activity ID in Recent Email Activity.
 
 == Frequently Asked Questions ==
 
 = What happens when I turn redirection off? =
 
-Mail goes to its original recipients. Global CC and BCC addresses still get their copies.
+Mail goes to its original recipients. If Global CC or Global BCC is enabled, those addresses still get their copies.
 
 = What happens when Redirect To is blank? =
 
@@ -91,13 +99,23 @@ Yes. MailDirector changes the recipients first, and WP Mail SMTP then sends the 
 
 = Does MailDirector store email in my database? =
 
-No. It doesn't keep a log. To keep a record, add an archive address under Global BCC, and the copies go to that inbox.
+It keeps a short diagnostic log, not the messages. The Status tab holds the last 100 send results, with recipient addresses and any error details. It doesn't store message bodies or attachments. WordPress's Erase Personal Data tool removes a person's email address from the log. To keep copies of messages, add an archive address under Global BCC.
+
+= What does Accepted mean? =
+
+Accepted means your configured mail setup reported a successful send. MailDirector cannot confirm delivery to the recipient's inbox.
 
 == Changelog ==
 
-= 27.0.3 =
+= 27.1.0 =
 
-* New: Copy tab. Send a copy of every message to site-wide CC or BCC addresses, for example an archive inbox. Copies work whether redirection is on or off.
+* Requires WordPress 5.9 or newer so MailDirector can track accepted sends.
+* Added the Support tab. Compare the server’s WordPress, PHP, and database versions with MailDirector’s minimum requirements.
+* Added support for PHP 7.4.
+* Added the Copy tab. Send site-wide CC or BCC copies of outgoing WordPress mail, even with redirection off. Turn each list on or off without clearing its addresses.
+* Added the Status tab as the default view. See where mail goes under your current rules and when it will be blocked. Filter the recent activity log by accepted, failed, or blocked. The log keeps outcomes, recipients, and error details without saving message bodies or attachments.
+* Added support for WordPress's Erase Personal Data tool. It removes the requested email address from the activity log and keeps the send results and other recipients.
+* Added the Test Email tab. Send a test through your current mail setup, see how it was routed, and use its Activity ID to find the matching log entry. The form remembers your last valid test.
 
 = 27.0.2 =
 

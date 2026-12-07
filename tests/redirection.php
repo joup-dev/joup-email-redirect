@@ -14,6 +14,7 @@
 declare(strict_types=1);
 
 /** Run with: php plugins/joup-email-redirect/tests/redirection.php */
+require __DIR__ . '/compat.php';
 require dirname(__DIR__) . '/plugin/vendor/autoload.php';
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
@@ -22,16 +23,18 @@ use JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Render\EmailRedirectConfig
 use JOUP\EmailRedirect\Ui\Flow\Configuration\Adapter\Settings\Wp\WpEmailRedirectSettingsAdapter;
 
 /** Return controlled WordPress option data. */
-function get_option(string $name, mixed $default = false): mixed {
-    return match ($name) {
-        EmailRedirectSettings::OPTION => $GLOBALS['savedSettings'] ?? $default,
-        EmailRedirectSettings::COPIES_OPTION => $GLOBALS['savedCopies'] ?? $default,
-        default => $default,
-    };
+function get_option(string $name, $default = false) {
+    if ($name === EmailRedirectSettings::OPTION) {
+        return $GLOBALS['savedSettings'] ?? $default;
+    }
+    if ($name === EmailRedirectSettings::COPIES_OPTION) {
+        return $GLOBALS['savedCopies'] ?? $default;
+    }
+    return $default;
 }
 
 /** Validate addresses without loading WordPress. */
-function is_email(string $address): string|false {
+function is_email(string $address) {
     return filter_var($address, FILTER_VALIDATE_EMAIL);
 }
 
@@ -44,6 +47,8 @@ function add_settings_error(string $option, string $code, string $message): void
 function add_filter(string $hook, callable $callback, int $priority = 10): void {
     $GLOBALS['filters'][$hook] = [$hook, $callback, $priority];
 }
+
+function do_action(string $hook): void {}
 
 /** Assert a behavior and report it. */
 function check(bool $condition, string $message): void {
@@ -128,7 +133,7 @@ $GLOBALS['savedSettings']['enabled'] = false;
 check($adapter->redirect($subjectMail)['subject'] === 'Please submit', 'Disabled redirection leaves the subject unchanged');
 
 /** Look up controlled recipient roles without changing global user context. */
-function get_user_by(string $field, string $address): object|false {
+function get_user_by(string $field, string $address) {
     return $GLOBALS['recipientUsers'][strtolower($address)] ?? false;
 }
 
@@ -227,31 +232,114 @@ foreach (['cc' => 'Bcc', 'bcc' => 'Cc'] as $disabledRole => $remainingHeader) {
 }
 
 $html = $renderer->renderTabs('test-email') . $renderer->renderTestEmail('/admin-post.php', 'test_action', '<input name="nonce">', 'Example & Co.', [
-    'status' => 'accepted', 'recipients' => ['To: <tester@example.com>', 'Bcc: archive@example.com'],
-]);
+    'status' => 'accepted', 'recipients' => ['To: <tester@example.com>', 'Bcc: archive@example.com'], 'copied' => true,
+], []);
 check(str_contains($html, 'tab=test-email" class="nav-tab nav-tab-active"')
         && str_contains($html, 'name="test_to"') && str_contains($html, 'name="test_subject"')
         && str_contains($html, 'value="Test email from Example &amp; Co."')
         && str_contains($html, 'name="test_message"') && str_contains($html, '<input name="nonce">')
         && str_contains($html, 'To: &lt;tester@example.com&gt;')
-        && str_contains($html, 'Bcc: archive@example.com'), 'Test Email shows its form and escaped routing results');
+        && str_contains($html, 'Bcc: archive@example.com') && str_contains($html, '<strong>Copied</strong>')
+        && str_contains($html, 'Mail was sent but delivery cannot be confirmed.'), 'Test Email shows its form and escaped routing results');
 
 $redirect = ['enabled' => true, 'address' => '', 'allowed_emails' => [], 'allowed_roles' => ['administrator']];
 $copies = ['cc' => ['team@example.com'], 'bcc' => ['archive@example.com'], 'cc_enabled' => false, 'bcc_enabled' => true];
 $html = $renderer->renderTabs('status') . $renderer->renderStatus($redirect, $copies, ['administrator' => 'Administrator']);
 check(str_contains($html, 'tab=status" class="nav-tab nav-tab-active"')
-        && str_contains($html, 'Messages with no allowed recipients are discarded.')
-        && str_contains($html, '<td>Administrator</td>')
-        && str_contains($html, 'Global CC</th><td>Off</td>')
-        && str_contains($html, 'On (archive@example.com)'), 'Status shows allowed roles and active copy lists');
+        && str_contains($html, 'class="notice notice-error inline"')
+        && str_contains($html, 'Mail is blocked except for allowed recipients.')
+        && str_contains($html, 'Mail is allowed for recipients in <strong>Allowed Roles</strong>: Administrator.')
+        && str_contains($html, 'Allowed mail is also copied to the <strong>Global BCC</strong> list.')
+        && str_contains($html, '<details><summary>View addresses</summary>')
+        && str_contains($html, '<strong>Global CC (off)</strong></dt><dd>team@example.com</dd>')
+        && str_contains($html, '<strong>Global BCC</strong></dt><dd>archive@example.com</dd>')
+        && !str_contains($html, '<table'), 'Status shows allowed roles and keeps saved copy addresses collapsed');
 $redirect['allowed_roles'] = [];
 $html = $renderer->renderStatus($redirect, $copies, []);
 check(str_contains($html, 'class="notice notice-error inline"')
-        && str_contains($html, '<strong>Outgoing WordPress mail is blocked.</strong>'),
+        && str_contains($html, '<strong>Mail is blocked.</strong>')
+        && str_contains($html, 'Blocking also stops copies to the enabled <strong>Global BCC</strong> list.'),
         'Status identifies when all mail is blocked');
 $redirect['address'] = 'test@example.com';
-check(str_contains($renderer->renderStatus($redirect, $copies, []), 'Mail goes to the Redirect To address.'),
-        'Status identifies when mail goes to the redirect address');
+$copies['cc_enabled'] = true;
+$redirect['allowed_emails'] = ['member@example.com'];
+$redirect['allowed_roles'] = ['administrator', 'editor'];
+$html = $renderer->renderStatus($redirect, $copies, ['administrator' => 'Administrator', 'editor' => 'Editor']);
+check(str_contains($html, 'class="notice notice-warning inline"')
+        && str_contains($html, '<strong>Mail is redirected to test@example.com.</strong></p>'
+            . '<p>Mail is allowed for recipients in <strong>Allowed Emails</strong>.</p>'
+            . '<p>Mail is allowed for recipients in <strong>Allowed Roles</strong>: Administrator, Editor.</p>')
+        && str_contains($html, 'Allowed mail is also copied to the <strong>Global CC</strong> and <strong>Global BCC</strong> lists.')
+        && str_contains($html, '<strong>Allowed Emails</strong></dt><dd>member@example.com</dd>'),
+        'Status highlights redirection in yellow and summarizes both active copy lists');
 $redirect['enabled'] = false;
-check(str_contains($renderer->renderStatus($redirect, $copies, []), 'Mail goes to its original recipients.'),
+$html = $renderer->renderStatus($redirect, $copies, []);
+check(str_contains($html, 'class="notice notice-success inline"')
+        && str_contains($html, '<strong>Mail is allowed.</strong>')
+        && !str_contains($html, 'Mail is allowed for recipients in <strong>Allowed Emails</strong>.'),
         'Status identifies normal delivery when redirection is off');
+
+$redirect['enabled'] = true;
+$redirect['address'] = 'not-an-address';
+$html = $renderer->renderStatus($redirect, $copies, []);
+check(str_contains($html, 'class="notice notice-error inline"')
+        && str_contains($html, 'Redirect To contains an invalid address.')
+        && !str_contains($html, 'Mail is allowed for recipients in <strong>Allowed Emails</strong>.')
+        && str_contains($html, 'Blocking also stops copies to the enabled <strong>Global CC</strong> and <strong>Global BCC</strong> lists.'),
+        'Status shows that an invalid enabled redirect stops mail and copies even with allowed recipients');
+
+$redirect['enabled'] = false;
+$copies['cc_enabled'] = false;
+$copies['bcc'] = [];
+$html = $renderer->renderStatus($redirect, $copies, []);
+check(str_contains($html, 'Allowed mail is not copied.')
+        && !str_contains($html, 'Allowed mail is also copied'),
+        'Status shows when neither copy list has active addresses');
+
+$html = $renderer->renderTestEmail('/admin-post.php', 'test_action', '', 'Example', [], [
+    'to' => 'tester@example.com', 'subject' => 'Hello "team"', 'message' => "First line\n</textarea>",
+]);
+check(str_contains($html, 'value="tester@example.com"')
+        && str_contains($html, 'value="Hello &quot;team&quot;"')
+        && str_contains($html, "First line\n&lt;/textarea&gt;</textarea>"),
+        'Test Email repopulates saved values and escapes the subject and message');
+
+$html = $renderer->renderTestEmail('/admin-post.php', 'test_action', '', 'Example', ['status' => 'blocked'], []);
+check(str_contains($html, '<div class="notice notice-info"><p>The test email was blocked before sending.</p>'),
+        'Test Email reports blocked delivery as an informational result');
+
+$html = $renderer->renderTestEmail('/admin-post.php', 'test_action', '', 'Example', [
+    'status' => 'accepted', 'recipients' => ['To: redirect@example.com'],
+    'original_to' => 'tester@example.com', 'original_gets_copy' => false,
+], []);
+check(str_contains($html, 'Mail to the original To address (tester@example.com) was blocked.'),
+        'Test Email explains when a redirect excludes the original recipient');
+
+$html = $renderer->renderActivity([[
+    'time' => '2026-12-06 12:00:00', 'outcome' => 'Accepted', 'details' => 'The mailer completed the send.',
+    'activity_id' => null, 'recipients' => [],
+]], ['accepted' => 'Accepted'], '');
+check(str_contains($html, '<td>Mail was sent.</td>')
+        && str_contains($html, '<th scope="col">Result<sup>*</sup></th>')
+        && str_contains($html, '</table><p class="description" style="margin-top:16px;">* Accepted means the configured sending mail server accepted the mail from WordPress. MailDirector cannot confirm delivery to the recipient’s inbox.</p>')
+        && !str_contains($html, 'Mail was sent but delivery cannot be confirmed.')
+        && !str_contains($html, 'The mailer completed the send.'),
+        'Activity keeps accepted entries brief and explains delivery once below the table');
+
+$html = $renderer->renderTabs('support') . $renderer->renderSupport('5.9', '7.4.28', '5.6.0');
+check(strpos($html, 'tab=test-email') < strpos($html, 'tab=support')
+        && substr_count($html, 'dashicons-yes') === 3 && !str_contains($html, 'notice-error')
+        && str_contains($html, 'Before requesting support, verify that your system meets all minimum requirements.'),
+        'Support is the last tab and marks the minimum MySQL stack as supported');
+$html = $renderer->renderSupport('7.2', '8.3', '5.5.5-10.6.24-MariaDB');
+check(str_contains($html, '<th scope="row">MariaDB</th><td>10.6</td><td>10.6.24</td>')
+        && substr_count($html, 'dashicons-yes') === 3,
+        'Support uses the actual MariaDB version when the client prepends 5.5.5');
+$html = $renderer->renderSupport('5.8', '7.3.33', '10.5.29-MariaDB');
+check(substr_count($html, 'dashicons-no') === 3 && str_contains($html, 'is not supported.'),
+        'Support marks every version below the minimum and shows the unsupported warning');
+
+$html = $renderer->renderSupport('5.9', '7.4.28', '5.5.62');
+check(str_contains($html, '<th scope="row">MySQL</th><td>5.6</td><td>5.5.62</td>')
+        && substr_count($html, 'dashicons-no') === 1 && str_contains($html, 'is not supported.'),
+        'Support marks MySQL 5.5 as below the database minimum');

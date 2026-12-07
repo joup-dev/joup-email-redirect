@@ -13,6 +13,8 @@
 
 declare(strict_types=1);
 
+require __DIR__ . '/compat.php';
+
 /** Run with: php plugins/joup-email-redirect/tests/factories.php */
 if (!isset($argv[1])) {
     foreach (['wp', 'missing', 'unsupported'] as $mode) {
@@ -58,9 +60,9 @@ function add_options_page(...$arguments): void {
 /** Supply alternative option persistence without WordPress. */
 class FactoryTestOptions extends Options {
     /** @inheritDoc */
-    public function get(string $name, mixed $default = null): mixed { return $default; }
+    public function get(string $name, $default = null) { return $default; }
     /** @inheritDoc */
-    public function set(string $name, mixed $value): bool { return false; }
+    public function set(string $name, $value): bool { return false; }
     /** @inheritDoc */
     public function delete(string $name): bool { return false; }
 }

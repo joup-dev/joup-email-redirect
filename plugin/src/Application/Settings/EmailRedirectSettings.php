@@ -48,7 +48,7 @@ final class EmailRedirectSettings {
      * @return array{enabled:bool,address:string,allowed_emails:list<string>,allowed_roles:list<string>} Validated configuration.
      * @throws \InvalidArgumentException When submitted configuration is invalid.
      */
-    public function sanitize(mixed $input): array {
+    public function sanitize($input): array {
         if (!\is_array($input)) {
             throw new \InvalidArgumentException('Invalid Joup MailDirector settings.');
         }
@@ -94,7 +94,7 @@ final class EmailRedirectSettings {
     }
 
     /** @return array{cc:list<string>,bcc:list<string>,cc_enabled:bool,bcc_enabled:bool} Validated global copy recipients. */
-    public function sanitizeGlobalCopies(mixed $input): array {
+    public function sanitizeGlobalCopies($input): array {
         if (!\is_array($input)) {
             throw new \InvalidArgumentException('Invalid Global Copies settings.');
         }
@@ -109,7 +109,7 @@ final class EmailRedirectSettings {
     }
 
     /** @return list<string> Validated, case-insensitively unique addresses. */
-    private static function sanitizeAddresses(mixed $value, string $label): array {
+    private static function sanitizeAddresses($value, string $label): array {
         if (!\is_string($value) && !\is_array($value)) {
             throw new \InvalidArgumentException("Enter valid email addresses in $label.");
         }

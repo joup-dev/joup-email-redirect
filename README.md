@@ -17,7 +17,7 @@ A mail log can help you look up messages in WordPress. MailDirector sends full c
 
 ## Install
 
-**Requires WordPress 5.7 or later and PHP 8.1 or later.**
+**Requires WordPress 5.9+, PHP 7.4+, and MySQL 5.6+ or MariaDB 10.6+.**
 
 1. In WordPress, go to **Plugins → Add New → Upload Plugin**, upload the plugin ZIP, and activate it.
 2. Open **Settings → Joup MailDirector**.
