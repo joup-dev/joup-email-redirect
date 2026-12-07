@@ -37,6 +37,7 @@ if ($mode === 'healthy') {
     function add_filter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void {}
     /** Register the settings page for a later admin_menu action. */
     function did_action(string $hook): int { return 0; }
+    function plugin_basename(string $file): string { return 'joup-email-redirect/' . basename($file); }
 }
 
 $root = sys_get_temp_dir() . '/joup-email-redirect-startup-' . bin2hex(random_bytes(6));
