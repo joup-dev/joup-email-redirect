@@ -12,7 +12,7 @@ Redirect staging email to a test inbox, send a test email, check whether WordPre
 
 == Description ==
 
-Staging sites shouldn't email real customers. When mail stops arriving on a live site, you need to know whether WordPress sent it. MailDirector handles both, and it works with the mail setup you already have, including WP Mail SMTP.
+Staging sites shouldn’t email real customers. And when emails go missing on your live site, you need to know if WordPress failed to send them and why. MailDirector handles both, and it works with the mail setup you already have, including WP Mail SMTP.
 
 Try it before you install: click Live Preview to explore the settings in a sandbox site.
 
@@ -20,22 +20,26 @@ Try it before you install: click Live Preview to explore the settings in a sandb
 
 * **Keep staging mail away from customers.** Send WordPress mail to a test inbox, or block it entirely. Let selected email addresses or roles receive mail as usual. Redirected subjects show who each message was meant for.
 * **See where mail is going.** The Status tab shows at a glance whether mail is allowed, redirected, or blocked, and whether copies are on.
-* **Find out what happened to a message.** The Recent Email Activity log records the last 100 results for WordPress mail, including order notices, password resets, and test emails. Filter by Accepted, Failed, or Blocked, and check the To, CC, and BCC addresses.
+* **Find out what happened to a message.** Recent Email Activity on the Status tab records the last 100 results for WordPress mail, including order notices, password resets, and test emails. Filter by Accepted, Failed, or Blocked, and check the To, CC, and BCC addresses.
 * **Send a test email.** Send a real message through your current mail setup, see where it was routed, and use its Activity ID to find it in the log.
-* **Keep copies of outgoing mail.** Add site-wide CC or BCC addresses, attachments included. Use BCC for a private archive. Turn either list off without clearing its addresses.
+* **Keep copies of outgoing mail.** Add site-wide CC or BCC addresses, attachments included. Use BCC for a private archive. If the copy arrives, you know your mail setup delivered it to that inbox. Turn either list off without clearing its addresses.
 * **Check your server.** The Support tab compares your WordPress, PHP, and database versions with MailDirector's requirements.
 
 = Use cases =
 
-**Test email on a staging site.** Place test orders, request password resets, and sign up test users. Every message lands in your test inbox, and the subject shows who would have received it.
+**Test email on a staging site.** On the MailDirector Redirect tab, enter your test inbox under Redirect To and turn on Email Redirection. Then place test orders, request password resets, and sign up test users. Every message lands in your test inbox, and the subject shows who would have received it.
 
-**Block all mail from a staging site.** Right after you copy a live site to staging, turn on redirection and leave Redirect To, Allowed Emails, and Allowed Roles empty. MailDirector discards every message.
+**Block all mail from a staging site.** Right after you copy a live site to staging, open the MailDirector Redirect tab, turn on Email Redirection, and leave Redirect To, Allowed Emails, and Allowed Roles empty. MailDirector discards every message.
 
-**Keep a record of live email.** Add an archive inbox under Global BCC. You get a copy of every order confirmation, member notice, and password reset, with attachments. Recipients can't see the archive address. Use Global CC instead when you want recipients to see an address, such as a shared support inbox.
+**Keep a record of live email.** On the MailDirector Copy tab, add an archive inbox. If you want to keep the archive address private, then enter it under Global BCC and check Enable Global BCC. If you want recipients to see the address, such as a shared support inbox, then enter it under Global CC and check Enable Global CC. Either way, you get a copy of every order confirmation, member notice, and password reset, with attachments.
 
-**Diagnose mail problems.** When email seems to stop working, check Status to see which rules are active, send a Test Email, and find its result in Recent Email Activity. A Failed result shows the error your mail setup reported. Accepted means your mail setup reported a successful send. Check your mail provider's logs for delivery details.
+**Diagnose mail problems.** When email seems to stop working, three features help you find the problem quickly:
 
-**Run a staff pilot.** Allow selected email addresses, or a role such as Editor or Shop Manager. Those people get mail as usual. Everyone else's mail goes to the test inbox.
+1. Use Recent Email Activity on the MailDirector Status tab to find the message and check its recipients list and send status. If it was redirected or blocked, then check the MailDirector Redirect tab. If it Failed, then read the error message in Recent Email Activity. It shows what went wrong in WordPress or your mail setup.
+2. If it was Accepted, then check your mail provider's delivery logs to see what happened to the original recipient's message. If you send global CC or BCC copies from the MailDirector Copy tab, then also check whether the copy reached that inbox.
+3. If the message isn't in Recent Email Activity, then use the MailDirector Test Email tab to send a message to an inbox you control and check it the same way.
+
+**Run a staff pilot.** On the MailDirector Redirect tab, add addresses under Allowed Emails, or check a role such as Editor or Shop Manager under Allowed Roles. Those people get mail as usual. Everyone else's mail goes to the test inbox.
 
 = Works with your mail setup =
 
@@ -61,11 +65,11 @@ Recipients get their mail as usual, and the archive gets a copy.
 
 = Test mail on a staging site =
 
-1. On the Redirect tab, enter an address under Redirect To, or leave it blank to discard mail.
-2. Optional: add Allowed Emails or check Allowed Roles for people who should get mail as usual.
+1. On the Redirect tab, enter an address under Redirect To. If you want to discard mail instead, then leave Redirect To blank.
+2. If some people should get mail as usual, then add their addresses under Allowed Emails or check their roles under Allowed Roles.
 3. Turn on Email Redirection and save.
 
-After either setup, check Status to see the active rules. Use Test Email to send a message and check where it was routed. Look for the same Activity ID in Recent Email Activity.
+After either setup, check the Status tab to see the active rules. Use the Test Email tab to send a message and check where it was routed. Then find the same Activity ID in Recent Email Activity on the Status tab.
 
 == Frequently Asked Questions ==
 
@@ -99,7 +103,7 @@ Yes. MailDirector changes the recipients first, and WP Mail SMTP then sends the 
 
 = Does MailDirector store email in my database? =
 
-It keeps a short diagnostic log, not the messages. The Status tab holds the last 100 send results, with recipient addresses and any error details. It doesn't store message bodies or attachments. WordPress's Erase Personal Data tool removes a person's email address from the log. To keep copies of messages, add an archive address under Global BCC.
+It keeps a short diagnostic log, not the messages. Recent Email Activity on the Status tab keeps the last 100 send results, with recipient addresses and any error details. It doesn't store message bodies or attachments. WordPress's Erase Personal Data tool removes a person's email address from Recent Email Activity. To keep copies of messages, add an archive address under Global BCC.
 
 = What does Accepted mean? =
 
@@ -113,8 +117,8 @@ Accepted means your configured mail setup reported a successful send. MailDirect
 * Added the Support tab. Compare the server’s WordPress, PHP, and database versions with MailDirector’s minimum requirements.
 * Added support for PHP 7.4.
 * Added the Copy tab. Send site-wide CC or BCC copies of outgoing WordPress mail, even with redirection off. Turn each list on or off without clearing its addresses.
-* Added the Status tab as the default view. See where mail goes under your current rules and when it will be blocked. Filter the recent activity log by accepted, failed, or blocked. The log keeps outcomes, recipients, and error details without saving message bodies or attachments.
-* Added support for WordPress's Erase Personal Data tool. It removes the requested email address from the activity log and keeps the send results and other recipients.
+* Added the Status tab as the default view. See where mail goes under your current rules and when it will be blocked. Filter Recent Email Activity by Accepted, Failed, or Blocked. The log keeps outcomes, recipients, and error details without saving message bodies or attachments.
+* Added support for WordPress's Erase Personal Data tool. It removes the requested email address from Recent Email Activity and keeps the send results and other recipients.
 * Added the Test Email tab. Send a test through your current mail setup, see how it was routed, and use its Activity ID to find the matching log entry. The form remembers your last valid test.
 
 = 27.0.2 =
