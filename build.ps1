@@ -13,4 +13,4 @@ param(
     [string]$PackageDir = "."
 )
 
-& (Join-Path $PSScriptRoot "tools/build.ps1") -PluginDirectory $PluginDirectory -BuildDir $BuildDir -PackageDir $PackageDir
+& (Join-Path $PSScriptRoot "tools/shared/build.ps1") -PluginDirectory $PluginDirectory -BuildDir $BuildDir -PackageDir $PackageDir
