@@ -13,7 +13,10 @@
 
 declare(strict_types=1);
 
-namespace JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp;
+namespace JOUP\EmailRedirect\WP\Mail\Activity;
+
+use JOUP\EmailRedirect\Application\Mail\Activity\EmailActivityQuery;
+use JOUP\EmailRedirect\Application\Mail\MailRecipients;
 
 final class WpEmailActivity {
 
@@ -22,8 +25,6 @@ final class WpEmailActivity {
     public const SCHEMA_OPTION = 'joup_mail_director_activity_schema';
 
     public const BLOCKED_HOOK = 'joup_maildirector_mail_blocked';
-
-    public const OUTCOMES = ['accepted' => 'Accepted', 'failed' => 'Failed', 'blocked' => 'Blocked'];
 
     private const LIMIT = 100;
 
@@ -161,7 +162,7 @@ final class WpEmailActivity {
     public function observe(?bool $decision, array $mail): ?bool {
         $id = self::attemptId($mail);
         if ($decision === null && $id !== null) {
-            $this->attempts[$id] = self::recipients($mail);
+            $this->attempts[$id] = MailRecipients::byRole($mail);
             if (\count($this->attempts) > self::LIMIT) {
                 \array_shift($this->attempts);
             }
@@ -195,38 +196,9 @@ final class WpEmailActivity {
         $this->record('blocked', 'No allowed recipients or redirect address.', $recipients, $id);
     }
 
-    /** @return array{To:list<string>,CC:list<string>,BCC:list<string>} */
-    public static function recipients(array $mail): array {
-        $roles = ['To' => (array) ($mail['to'] ?? []), 'CC' => [], 'BCC' => []];
-        foreach ((array) ($mail['headers'] ?? []) as $header) {
-            $header = \preg_replace('/(?:\r\n|\r|\n)[ \t]+(?![ \t]*(?:to|cc|bcc)\s*:)/i', ' ', (string) $header);
-            foreach (\preg_split('/\r\n|\r|\n/', $header) as $line) {
-                if (\preg_match('/^[ \t]*(to|cc|bcc)\s*:\s*(.+)$/i', $line, $match)) {
-                    $role = \strtolower($match[1]) === 'to' ? 'To' : \strtoupper($match[1]);
-                    $roles[$role][] = $match[2];
-                }
-            }
-        }
-        foreach ($roles as $role => $lists) {
-            $roles[$role] = [];
-            foreach ($lists as $list) {
-                foreach (\str_getcsv((string) $list, ',', '"', '') as $recipient) {
-                    $recipient = \trim((string) $recipient);
-                    if (\preg_match('/<([^<>]+)>$/', $recipient, $match)) {
-                        $recipient = \trim($match[1]);
-                    }
-                    if ($recipient !== '') {
-                        $roles[$role][] = $recipient;
-                    }
-                }
-            }
-        }
-        return $roles;
-    }
-
     private function takeRecipients(array $mail): array {
         $id = self::attemptId($mail);
-        $recipients = $this->attempts[$id] ?? self::recipients($mail);
+        $recipients = $this->attempts[$id] ?? MailRecipients::byRole($mail);
         unset($this->attempts[$id]);
         return $recipients;
     }
@@ -238,13 +210,13 @@ final class WpEmailActivity {
         if (!$this->ensureTable($table)) {
             return [];
         }
-        $where = isset(self::OUTCOMES[$outcome]) ? $wpdb->prepare('WHERE outcome = %s', $outcome) : '';
+        $where = isset(EmailActivityQuery::OUTCOMES[$outcome]) ? $wpdb->prepare('WHERE outcome = %s', $outcome) : '';
         $rows = [];
         foreach ($wpdb->get_results("SELECT recorded_at, outcome, details, recipients, joup_email_director_activity_id FROM `$table` $where ORDER BY id DESC LIMIT " . self::LIMIT) ?? [] as $entry) {
             $recipients = \json_decode($entry->recipients ?? '', true);
             $rows[] = [
                 'time' => \get_date_from_gmt($entry->recorded_at, 'Y-m-d H:i:s'),
-                'outcome' => self::OUTCOMES[$entry->outcome],
+                'outcome' => EmailActivityQuery::OUTCOMES[$entry->outcome],
                 'details' => $entry->details,
                 'activity_id' => $entry->joup_email_director_activity_id,
                 'recipients' => \is_array($recipients) ? $recipients : [],

@@ -2,14 +2,35 @@
 
 ## Structure and wiring
 
-Each platform contract is an abstract class with a `create()` factory beside its implementations. Factories select the implementation using `JOUP_EMAIL_REDIRECT_PLATFORM`, defaulted to `wp` by the WordPress entry point. Missing or unsupported platforms raise clear configuration errors.
+The plugin entry file loads Composer and calls `Bootstrap\Wiring::create()`.
+The factory selects `WP\Bootstrap\WpWiring` for platform bootstrap tasks.
+Shared wiring creates one `EmailRedirectSettings` object for mail routing and
+the settings UI. It creates the top-level `UI` and passes it to
+`EmailRedirectSettingsUI` before calling `addSettingsPage()`. It uses
+`Events::filter()` to bind the outgoing mail and delivery decision filters.
 
-- `Infrastructure/Persistence/Options/Options.php` defines option reading/writing and selects `Options/Wp/WpOptions`.
-- `Application/Settings/EmailRedirectSettings.php` constructs its option persistence through `Options::create()` and reads through Options and validates configuration without WordPress dependencies.
-- `Infrastructure/Mail/Redirect/EmailRedirect.php` selects `Adapter/Wp/WpEmailRedirect`.
-- `Ui/Flow/Configuration/EmailRedirectConfiguration.php` selects `Settings/Wp/WpEmailRedirectSettingsAdapter`. The implementation registers the settings page and Settings API, translates validation errors to WordPress notices, and supplies the admin wrapper. Rendering stays in `Endpoint/Render/EmailRedirectConfigurationRenderer`.
+`WpUI::createSettingsMenu()` constructs the administrator menu. The UI uses
+`Events` to register the Test Email form callback during startup.
+The controller creates the renderer when the page is requested. On the Status
+tab, it uses the shared Activity action to query recent mail outcomes.
 
-Bootstrap calls `EmailRedirect::create($settings)` and `EmailRedirectConfiguration::create($settings)`. Each factory selects and registers its adapter internally, returning an initialized instance. Registration is protected so callers cannot accidentally repeat it. Bootstrap does not name concrete implementations. Settings form saves use the WordPress Settings API; other option writes use Options. Callers construct settings with `new EmailRedirectSettings()` and never pass persistence into it. Tests can define `JOUP_EMAIL_REDIRECT_OPTIONS_IMPLEMENTATION` as the class name of an Options subclass; the Options factory owns this override as well as normal `JOUP_EMAIL_REDIRECT_PLATFORM` selection.
+- `Application/Mail/MailRedirectPolicy.php` applies the recipient allowlists,
+  redirection, blocking, and global copy rules. It uses a callback to look up
+  recipient roles.
+- `WP/Events/WpEvents.php` maps the MailDirector filters to `wp_mail` and
+  `pre_wp_mail`. `WpEmailRedirect` supplies the role lookup and publishes
+  blocked-mail activity.
+- `WP/Mail/Activity/WpEmailActivity.php` records mail outcomes and handles
+  WordPress privacy erasure.
+- `Ui/Flow/Configuration/EmailRedirectSettingsUIController.php` selects the
+  settings tab and calls the shared renderer. `WpEmailRedirectSettingsUI`
+  handles WordPress permissions, form fields, settings notices, and test mail.
+- `Infrastructure/Persistence/Options/Options.php` provides option storage to
+  `EmailRedirectSettings`. `WpOptions` implements the contract under `WP`.
+
+The platform factories select WordPress when `JOUP_EMAIL_REDIRECT_PLATFORM` is
+unset or set to `'wp'`. An unsupported value raises a configuration error. Tests
+can set `JOUP_EMAIL_REDIRECT_OPTIONS_IMPLEMENTATION` to an `Options` subclass.
 
 ## Startup failures
 

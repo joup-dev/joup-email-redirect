@@ -22,15 +22,27 @@ class ComposerStaticInit2b5d2878aaf09ee0c4ad92629d49bef2
 
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
+        'JOUP\\EmailRedirect\\Application\\Mail\\Activity\\EmailActivityQuery' => __DIR__ . '/../..' . '/src/Application/Mail/Activity/EmailActivityQuery.php',
+        'JOUP\\EmailRedirect\\Application\\Mail\\MailRecipients' => __DIR__ . '/../..' . '/src/Application/Mail/MailRecipients.php',
+        'JOUP\\EmailRedirect\\Application\\Mail\\MailRedirectPolicy' => __DIR__ . '/../..' . '/src/Application/Mail/MailRedirectPolicy.php',
         'JOUP\\EmailRedirect\\Application\\Settings\\EmailRedirectSettings' => __DIR__ . '/../..' . '/src/Application/Settings/EmailRedirectSettings.php',
-        'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Activity\\Wp\\WpEmailActivity' => __DIR__ . '/../..' . '/src/Infrastructure/Mail/Activity/Wp/WpEmailActivity.php',
-        'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Redirect\\Adapter\\Wp\\WpEmailRedirect' => __DIR__ . '/../..' . '/src/Infrastructure/Mail/Redirect/Adapter/Wp/WpEmailRedirect.php',
+        'JOUP\\EmailRedirect\\Bootstrap\\Wiring' => __DIR__ . '/../..' . '/src/Bootstrap/Wiring.php',
+        'JOUP\\EmailRedirect\\Events\\Events' => __DIR__ . '/../..' . '/src/Events/Events.php',
         'JOUP\\EmailRedirect\\Infrastructure\\Mail\\Redirect\\EmailRedirect' => __DIR__ . '/../..' . '/src/Infrastructure/Mail/Redirect/EmailRedirect.php',
         'JOUP\\EmailRedirect\\Infrastructure\\Persistence\\Options\\Options' => __DIR__ . '/../..' . '/src/Infrastructure/Persistence/Options/Options.php',
-        'JOUP\\EmailRedirect\\Infrastructure\\Persistence\\Options\\Wp\\WpOptions' => __DIR__ . '/../..' . '/src/Infrastructure/Persistence/Options/Wp/WpOptions.php',
-        'JOUP\\EmailRedirect\\Ui\\Flow\\Configuration\\Adapter\\Settings\\Wp\\WpEmailRedirectSettingsAdapter' => __DIR__ . '/../..' . '/src/Ui/Flow/Configuration/Adapter/Settings/Wp/WpEmailRedirectSettingsAdapter.php',
-        'JOUP\\EmailRedirect\\Ui\\Flow\\Configuration\\EmailRedirectConfiguration' => __DIR__ . '/../..' . '/src/Ui/Flow/Configuration/EmailRedirectConfiguration.php',
+        'JOUP\\EmailRedirect\\UI' => __DIR__ . '/../..' . '/src/UI.php',
+        'JOUP\\EmailRedirect\\Ui\\Flow\\Configuration\\EmailRedirectSettingsUI' => __DIR__ . '/../..' . '/src/Ui/Flow/Configuration/EmailRedirectSettingsUI.php',
+        'JOUP\\EmailRedirect\\Ui\\Flow\\Configuration\\EmailRedirectSettingsUIController' => __DIR__ . '/../..' . '/src/Ui/Flow/Configuration/EmailRedirectSettingsUIController.php',
+        'JOUP\\EmailRedirect\\Ui\\Flow\\Configuration\\Endpoint\\Action\\EmailActivityAction' => __DIR__ . '/../..' . '/src/Ui/Flow/Configuration/Endpoint/Action/EmailActivityAction.php',
         'JOUP\\EmailRedirect\\Ui\\Flow\\Configuration\\Endpoint\\Render\\EmailRedirectConfigurationRenderer' => __DIR__ . '/../..' . '/src/Ui/Flow/Configuration/Endpoint/Render/EmailRedirectConfigurationRenderer.php',
+        'JOUP\\EmailRedirect\\WP\\Application\\Mail\\Activity\\WpEmailActivityQuery' => __DIR__ . '/../..' . '/src/WP/Application/Mail/Activity/WpEmailActivityQuery.php',
+        'JOUP\\EmailRedirect\\WP\\Bootstrap\\WpWiring' => __DIR__ . '/../..' . '/src/WP/Bootstrap/WpWiring.php',
+        'JOUP\\EmailRedirect\\WP\\Events\\WpEvents' => __DIR__ . '/../..' . '/src/WP/Events/WpEvents.php',
+        'JOUP\\EmailRedirect\\WP\\Infrastructure\\Mail\\Redirect\\WpEmailRedirect' => __DIR__ . '/../..' . '/src/WP/Infrastructure/Mail/Redirect/WpEmailRedirect.php',
+        'JOUP\\EmailRedirect\\WP\\Infrastructure\\Persistence\\Options\\WpOptions' => __DIR__ . '/../..' . '/src/WP/Infrastructure/Persistence/Options/WpOptions.php',
+        'JOUP\\EmailRedirect\\WP\\Mail\\Activity\\WpEmailActivity' => __DIR__ . '/../..' . '/src/WP/Mail/Activity/WpEmailActivity.php',
+        'JOUP\\EmailRedirect\\WP\\Ui\\Flow\\Configuration\\WpEmailRedirectSettingsUI' => __DIR__ . '/../..' . '/src/WP/Ui/Flow/Configuration/WpEmailRedirectSettingsUI.php',
+        'JOUP\\EmailRedirect\\WP\\WpUI' => __DIR__ . '/../..' . '/src/WP/WpUI.php',
     );
 
     public static function getInitializer(ClassLoader $loader)

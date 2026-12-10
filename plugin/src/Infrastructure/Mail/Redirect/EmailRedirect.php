@@ -3,7 +3,7 @@
 /**
  * Joup Email Redirect
  *
- * Create and initialize the mail redirection adapter selected by the host platform.
+ * Select the mail redirection adapter for the host platform.
  *
  * Copyright John Upchurch
  * Licensed under MIT. Retain copyright and license notices.
@@ -16,21 +16,20 @@ declare(strict_types=1);
 namespace JOUP\EmailRedirect\Infrastructure\Mail\Redirect;
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
-use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\Adapter\Wp\WpEmailRedirect;
+use JOUP\EmailRedirect\WP\Infrastructure\Mail\Redirect\WpEmailRedirect;
 
-/** Provide mail redirect with a fully initialized platform adapter. */
+/** Handle MailDirector mail filters. */
 abstract class EmailRedirect {
 
-    /** Create and register the configured platform mail redirect implementation. */
+    /** Create the configured platform mail redirect implementation. */
     public static function create(EmailRedirectSettings $settings): self {
-        if (!\defined('JOUP_EMAIL_REDIRECT_PLATFORM') || \constant('JOUP_EMAIL_REDIRECT_PLATFORM') !== 'wp') {
-            throw new \RuntimeException('Missing or unsupported JOUP_EMAIL_REDIRECT_PLATFORM for mail redirect.');
+        if ((\defined('JOUP_EMAIL_REDIRECT_PLATFORM') ? \constant('JOUP_EMAIL_REDIRECT_PLATFORM') : 'wp') !== 'wp') {
+            throw new \RuntimeException('Unsupported JOUP_EMAIL_REDIRECT_PLATFORM for mail redirect.');
         }
-        $adapter = new WpEmailRedirect($settings);
-        $adapter->register();
-        return $adapter;
+        return new WpEmailRedirect($settings);
     }
 
-    /** Register recipient redirect with the host mail transport. */
-    abstract protected function register(): void;
+    abstract public function redirect(array $mail): array;
+
+    abstract public function suppress(?bool $result, array $mail): ?bool;
 }

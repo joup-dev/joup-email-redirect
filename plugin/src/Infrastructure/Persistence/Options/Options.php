@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace JOUP\EmailRedirect\Infrastructure\Persistence\Options;
 
-use JOUP\EmailRedirect\Infrastructure\Persistence\Options\Wp\WpOptions;
+use JOUP\EmailRedirect\WP\Infrastructure\Persistence\Options\WpOptions;
 
 /** Read and write named persistent options independently of the host platform. */
 abstract class Options {
@@ -29,10 +29,10 @@ abstract class Options {
             }
             return new $implementation();
         }
-        if (\defined('JOUP_EMAIL_REDIRECT_PLATFORM') && \constant('JOUP_EMAIL_REDIRECT_PLATFORM') === 'wp') {
+        if ((\defined('JOUP_EMAIL_REDIRECT_PLATFORM') ? \constant('JOUP_EMAIL_REDIRECT_PLATFORM') : 'wp') === 'wp') {
             return new WpOptions();
         }
-        throw new \RuntimeException('Missing or unsupported JOUP_EMAIL_REDIRECT_PLATFORM for Options.');
+        throw new \RuntimeException('Unsupported JOUP_EMAIL_REDIRECT_PLATFORM for Options.');
     }
 
     /**

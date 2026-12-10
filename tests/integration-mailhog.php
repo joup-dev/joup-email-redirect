@@ -19,9 +19,9 @@ declare(strict_types=1);
  * Sends only after verifying the transport is MailHog and removes its own messages.
  */
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
-use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
+use JOUP\EmailRedirect\WP\Mail\Activity\WpEmailActivity;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
-use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
+use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUI;
 
 if (!defined('WP_CLI') || !WP_CLI || !function_exists('wp_mail')) {
     throw new RuntimeException('Run this test through the local WordPress CLI runner.');
@@ -72,7 +72,7 @@ $adapter = null;
 foreach (($wp_filter['admin_init']->callbacks ?? []) as $callbacks) {
     foreach ($callbacks as $callback) {
         $fn = $callback['function'];
-        if (is_array($fn) && $fn[0] instanceof EmailRedirectConfiguration && $fn[1] === 'registerSettings') {
+        if (is_array($fn) && $fn[0] instanceof EmailRedirectSettingsUI && $fn[1] === 'registerSettings') {
             $adapter = $fn[0];
         }
     }

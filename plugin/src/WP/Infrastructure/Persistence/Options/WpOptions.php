@@ -13,7 +13,7 @@
 
 declare(strict_types=1);
 
-namespace JOUP\EmailRedirect\Infrastructure\Persistence\Options\Wp;
+namespace JOUP\EmailRedirect\WP\Infrastructure\Persistence\Options;
 
 use JOUP\EmailRedirect\Infrastructure\Persistence\Options\Options;
 

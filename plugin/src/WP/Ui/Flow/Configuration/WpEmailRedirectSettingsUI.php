@@ -13,47 +13,41 @@
 
 declare(strict_types=1);
 
-namespace JOUP\EmailRedirect\Ui\Flow\Configuration\Adapter\Settings\Wp;
+namespace JOUP\EmailRedirect\WP\Ui\Flow\Configuration;
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
-use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
-use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
-use JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Render\EmailRedirectConfigurationRenderer;
+use JOUP\EmailRedirect\UI;
+use JOUP\EmailRedirect\WP\Mail\Activity\WpEmailActivity;
+use JOUP\EmailRedirect\WP\WpUI;
+use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUI;
+use JOUP\EmailRedirect\Application\Mail\MailRecipients;
+use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUIController;
 
 /** Connect the settings page, validation, and saving to WordPress. */
-final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
+final class WpEmailRedirectSettingsUI extends EmailRedirectSettingsUI {
 
     private const GROUP = 'up_email_redirect';
 
     private const COPIES_GROUP = 'up_email_redirect_global_copies';
 
-    private const TEST_ACTION = 'joup_maildirector_test';
-
     private const TEST_FIELDS_OPTION = 'joup_maildirector_test_fields';
-
-    private const CAPABILITY = 'manage_options';
 
     private EmailRedirectSettings $settings;
 
     /** @param EmailRedirectSettings $settings Saved configuration. */
-    public function __construct(EmailRedirectSettings $settings) {
+    private EmailRedirectSettingsUIController $controller;
+    private UI $ui;
+
+    public function __construct(EmailRedirectSettings $settings, EmailRedirectSettingsUIController $controller, UI $ui) {
         $this->settings = $settings;
+        $this->controller = $controller;
+        $this->ui = $ui;
     }
 
     /** Register WordPress settings and administrator menu hooks. */
-    protected function register(): void {
-        if (\did_action('admin_menu') > 0) {
-            $this->registerAdminPage();
-        } else {
-            \add_action('admin_menu', [$this, 'registerAdminPage']);
-        }
+    protected function registerSettingsPage(): void {
+        $this->ui->createSettingsMenu('Joup MailDirector', 'joup-email-redirect', [$this, 'handleRender']);
         \add_action('admin_init', [$this, 'registerSettings']);
-        \add_action('admin_post_' . self::TEST_ACTION, [$this, 'handleTestEmail']);
-    }
-
-    /** Add the administrator-only page under Settings. */
-    public function registerAdminPage(): void {
-        \add_options_page('Joup MailDirector', 'Joup MailDirector', self::CAPABILITY, 'joup-email-redirect', [$this, 'handleRender']);
     }
 
     /** Register the option and validation callback used by options.php. */
@@ -105,29 +99,23 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
         }
     }
 
-    /** Submit a test as an administrator and redirect back to a one-time result. */
-    public function handleTestEmail(): void {
-        if (!\current_user_can(self::CAPABILITY) || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            \wp_die('You do not have permission to send a MailDirector test email.', '', ['response' => 403]);
-            return;
-        }
-        \check_admin_referer(self::TEST_ACTION);
-        $result = $this->sendTestEmail(\wp_unslash($_POST));
-        $token = \wp_generate_uuid4();
-        \set_transient($this->testResultKey($token), $result, 300);
-        \wp_safe_redirect(\admin_url('options-general.php?page=joup-email-redirect&tab=test-email&test_result=' . $token), 303);
-        exit;
+    protected function bindAdminForm(string $action, callable $callback): void {
+        $this->ui->events()->bindAdminForm($action, function () use ($action, $callback): void {
+            if (!\current_user_can(WpUI::SETTINGS_CAPABILITY) || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+                \wp_die('You do not have permission to send a MailDirector test email.', '', ['response' => 403]);
+                return;
+            }
+            \check_admin_referer($action);
+            $result = $callback(\wp_unslash($_POST));
+            $token = \wp_generate_uuid4();
+            \set_transient($this->testResultKey($token), $result, 300);
+            \wp_safe_redirect(\admin_url('options-general.php?page=joup-email-redirect&tab=test-email&test_result=' . $token), 303);
+            exit;
+        });
     }
 
     /** @return array{status:string,recipients:list<string>,original_to?:string,original_gets_copy?:bool,activity_id?:string,copied?:bool} The test outcome and recipients after filtering. */
-    private function sendTestEmail(array $input): array {
-        $to = \is_string($input['test_to'] ?? null) ? \trim($input['test_to']) : '';
-        $subject = \is_string($input['test_subject'] ?? null) ? \trim($input['test_subject']) : '';
-        $message = \is_string($input['test_message'] ?? null) ? $input['test_message'] : '';
-        if (!EmailRedirectSettings::isValidAddress($to) || $subject === '' || \strpbrk($subject, "\r\n") !== false || \trim($message) === '') {
-            return ['status' => 'invalid', 'recipients' => []];
-        }
-
+    protected function deliverTestEmail(string $to, string $subject, string $message): array {
         \update_user_option(\get_current_user_id(), self::TEST_FIELDS_OPTION, \wp_slash([
             'to' => $to, 'subject' => $subject, 'message' => $message,
         ]));
@@ -147,7 +135,7 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
             if (!$observed && $activityId !== null && WpEmailActivity::attemptId($mail) === $activityId) {
                 $observed = true;
                 $blocked = $decision === false;
-                $recipients = WpEmailActivity::recipients($mail);
+                $recipients = MailRecipients::byRole($mail);
             }
             return $decision;
         };
@@ -190,7 +178,7 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
         return self::TEST_ACTION . '_' . \get_current_user_id() . '_' . $token;
     }
 
-    private function renderTestTab(EmailRedirectConfigurationRenderer $renderer): string {
+    private function testTabData(): array {
         $token = $_GET['test_result'] ?? '';
         $result = [];
         if (\is_string($token) && \wp_is_uuid($token, 4)) {
@@ -202,54 +190,58 @@ final class WpEmailRedirectSettingsAdapter extends EmailRedirectConfiguration {
             }
         }
         $values = \get_user_option(self::TEST_FIELDS_OPTION);
-        return $renderer->renderTestEmail(
-            \admin_url('admin-post.php'),
-            self::TEST_ACTION,
-            \wp_nonce_field(self::TEST_ACTION, '_wpnonce', false, false),
-            \wp_specialchars_decode(\get_bloginfo('name'), ENT_QUOTES),
-            $result,
-            \is_array($values) ? $values : []
-        );
+        return [
+            'action' => \admin_url('admin-post.php'),
+            'actionName' => self::TEST_ACTION,
+            'fields' => \wp_nonce_field(self::TEST_ACTION, '_wpnonce', false, false),
+            'siteName' => \wp_specialchars_decode(\get_bloginfo('name'), ENT_QUOTES),
+            'result' => $result,
+            'values' => \is_array($values) ? $values : [],
+        ];
     }
 
     /** Render settings within the standard WordPress admin wrapper. */
     public function handleRender(): void {
-        if (!\current_user_can(self::CAPABILITY)) {
+        if (!\current_user_can(WpUI::SETTINGS_CAPABILITY)) {
             \wp_die('You do not have permission to manage Joup MailDirector.', '', ['response' => 403]);
             return;
         }
-        $requestedTab = $_GET['tab'] ?? '';
-        $tab = \in_array($requestedTab, ['redirection', 'test-email', 'global-copies', 'support'], true) ? $requestedTab : 'status';
-        $renderer = new EmailRedirectConfigurationRenderer();
-        if ($tab === 'test-email') {
-            $content = $this->renderTestTab($renderer);
-        } elseif ($tab === 'support') {
-            global $wpdb;
-            $content = $renderer->renderSupport(\get_bloginfo('version'), PHP_VERSION, (string) $wpdb->db_server_info());
-        } elseif ($tab === 'status') {
-            $content = $renderer->renderStatus($this->settings->get(), $this->settings->getGlobalCopies(), \wp_roles()->role_names);
-            $filter = $_GET['mail_outcome'] ?? '';
-            $filter = \is_string($filter) && isset(WpEmailActivity::OUTCOMES[$filter]) ? $filter : '';
-            $content .= $renderer->renderActivity(
-                (new WpEmailActivity())->recent($filter),
-                WpEmailActivity::OUTCOMES,
-                $filter
-            );
-        } else {
-            $copies = $tab === 'global-copies';
-            \settings_errors($copies ? EmailRedirectSettings::COPIES_OPTION : EmailRedirectSettings::OPTION);
-            \ob_start();
-            \settings_fields($copies ? self::COPIES_GROUP : self::GROUP);
-            $fields = (string) \ob_get_clean();
-            $action = \admin_url('options.php');
-            $content = $copies
-                    ? $renderer->renderGlobalCopies($this->settings->getGlobalCopies(), $action, $fields)
-                    : $renderer->render($this->settings->get(), $action, $fields, \wp_roles()->role_names);
-        }
-        $content = $renderer->renderTabs($tab) . $content;
+        $tab = $this->controller->selectTab($_GET['tab'] ?? '');
+        $content = $this->controller->render($tab, $this->viewData($tab));
         // WordPress recommends .wrap for standard admin page spacing.
         // Renderer escapes dynamic values; settings_fields() supplies trusted form fields.
         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
         echo '<div class="wrap">' . $content . '</div>';
+    }
+
+    /** @return array<string,mixed> Host data for the requested tab. */
+    private function viewData(string $tab): array {
+        if ($tab === 'test-email') {
+            return $this->testTabData();
+        }
+        if ($tab === 'support') {
+            global $wpdb;
+            return [
+                'wordpressVersion' => \get_bloginfo('version'),
+                'databaseServer' => (string) $wpdb->db_server_info(),
+            ];
+        }
+        if ($tab === 'status') {
+            return [
+                'roles' => \wp_roles()->role_names,
+                'filter' => $_GET['mail_outcome'] ?? null,
+            ];
+        }
+
+        $copies = $tab === 'global-copies';
+        \settings_errors($copies ? EmailRedirectSettings::COPIES_OPTION : EmailRedirectSettings::OPTION);
+        \ob_start();
+        \settings_fields($copies ? self::COPIES_GROUP : self::GROUP);
+        $fields = (string) \ob_get_clean();
+        $view = ['action' => \admin_url('options.php'), 'fields' => $fields];
+        if (!$copies) {
+            $view['roles'] = \wp_roles()->role_names;
+        }
+        return $view;
     }
 }

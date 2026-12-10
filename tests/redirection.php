@@ -18,9 +18,12 @@ require __DIR__ . '/compat.php';
 require dirname(__DIR__) . '/plugin/vendor/autoload.php';
 
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
+use JOUP\EmailRedirect\Events\Events;
+use JOUP\EmailRedirect\UI;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Render\EmailRedirectConfigurationRenderer;
-use JOUP\EmailRedirect\Ui\Flow\Configuration\Adapter\Settings\Wp\WpEmailRedirectSettingsAdapter;
+use JOUP\EmailRedirect\WP\Ui\Flow\Configuration\WpEmailRedirectSettingsUI;
+use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUIController;
 
 /** Return controlled WordPress option data. */
 function get_option(string $name, $default = false) {
@@ -60,8 +63,9 @@ function check(bool $condition, string $message): void {
 
 define('JOUP_EMAIL_REDIRECT_PLATFORM', 'wp');
 $settings = new EmailRedirectSettings();
-$settingsAdapter = new WpEmailRedirectSettingsAdapter($settings);
+$settingsAdapter = new WpEmailRedirectSettingsUI($settings, new EmailRedirectSettingsUIController($settings), UI::create());
 $adapter = EmailRedirect::create($settings);
+Events::create()->filter(Events::OUTGOING_MAIL, [$adapter, 'redirect']);
 check($GLOBALS['filters']['wp_mail'][0] === 'wp_mail' && $GLOBALS['filters']['wp_mail'][2] === PHP_INT_MAX, 'Redirection runs late in the WordPress mail filter');
 $mail = [
     'to' => ['member@example.com', 'family@example.com'],
@@ -343,3 +347,19 @@ $html = $renderer->renderSupport('5.9', '7.4.28', '5.5.62');
 check(str_contains($html, '<th scope="row">MySQL</th><td>5.6</td><td>5.5.62</td>')
         && substr_count($html, 'dashicons-no') === 1 && str_contains($html, 'is not supported.'),
         'Support marks MySQL 5.5 as below the database minimum');
+
+$activityQuery = new class extends \JOUP\EmailRedirect\Application\Mail\Activity\EmailActivityQuery {
+    public array $filters = [];
+
+    public function recent(string $outcome): array {
+        $this->filters[] = $outcome;
+        return [];
+    }
+};
+$activityAction = new \JOUP\EmailRedirect\Ui\Flow\Configuration\Endpoint\Action\EmailActivityAction($activityQuery);
+$activityController = new EmailRedirectSettingsUIController($settings, $activityAction);
+$activityController->render('support', ['wordpressVersion' => '6.2', 'databaseServer' => '8.0.0']);
+check($activityQuery->filters === [], 'Rendering a different tab leaves Activity storage untouched');
+$activityController->render('status', ['roles' => [], 'filter' => 'failed']);
+$activityController->render('status', ['roles' => [], 'filter' => ['failed']]);
+check($activityQuery->filters === ['failed', ''], 'The Status tab uses the shared Activity action and validates its outcome filter');

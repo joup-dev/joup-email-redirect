@@ -19,10 +19,7 @@
  */
 declare(strict_types=1);
 
-use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
-use JOUP\EmailRedirect\Infrastructure\Mail\Activity\Wp\WpEmailActivity;
-use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
-use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectConfiguration;
+use JOUP\EmailRedirect\Bootstrap\Wiring;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -42,16 +39,5 @@ if (!defined('JOUP_EMAIL_REDIRECT_PLATFORM')) {
         throw new RuntimeException('Joup MailDirector could not start because its Composer autoloader is missing. Reinstall the plugin using the complete installation ZIP.');
     }
     require_once $autoload;
-    $settings = new EmailRedirectSettings();
-    EmailRedirect::create($settings);
-    (new WpEmailActivity())->register();
-    EmailRedirectConfiguration::create($settings);
-    add_filter('plugin_action_links_' . plugin_basename(__FILE__), static function (array $links): array {
-        if (current_user_can('manage_options')) {
-            $settingsLink = '<a href="' . esc_url(admin_url('options-general.php?page=joup-email-redirect')) . '">'
-                    . esc_html__('Settings', 'joup-email-redirect') . '</a>';
-            return ['settings' => $settingsLink] + $links;
-        }
-        return $links;
-    });
+    Wiring::create()->register(__FILE__);
 })();

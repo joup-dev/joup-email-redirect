@@ -17,7 +17,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/plugin/vendor/autoload.php';
 
 use JOUP\EmailRedirect\Infrastructure\Persistence\Options\Options;
-use JOUP\EmailRedirect\Infrastructure\Persistence\Options\Wp\WpOptions;
+use JOUP\EmailRedirect\WP\Infrastructure\Persistence\Options\WpOptions;
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
 
 /** Supply named WordPress option values while preserving stored nulls. */
