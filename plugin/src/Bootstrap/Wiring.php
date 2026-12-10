@@ -18,6 +18,7 @@ namespace JOUP\EmailRedirect\Bootstrap;
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
 use JOUP\EmailRedirect\Events\Events;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
+use JOUP\EmailRedirect\Installer\Package\MailDirectorInstaller;
 use JOUP\EmailRedirect\UI;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUI;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUIController;
@@ -35,6 +36,12 @@ abstract class Wiring {
     }
 
     final public function register(string $pluginFile): void {
+        $installer = MailDirectorInstaller::forPluginDirectory(\dirname($pluginFile));
+        $this->registerActivation($pluginFile, static function () use ($installer): void {
+            $installer->run(true);
+        });
+        $installer->run();
+
         $ui = UI::create();
         $events = $ui->events();
         $settings = new EmailRedirectSettings();
@@ -49,6 +56,8 @@ abstract class Wiring {
 
         $this->registerPluginLinks($pluginFile);
     }
+
+    abstract protected function registerActivation(string $pluginFile, callable $activate): void;
 
     abstract protected function registerMailActivity(): void;
 

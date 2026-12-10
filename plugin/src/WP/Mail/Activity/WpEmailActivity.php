@@ -22,15 +22,11 @@ final class WpEmailActivity {
 
     public const TABLE_SUFFIX = 'joup_mail_director_activity';
 
-    public const SCHEMA_OPTION = 'joup_mail_director_activity_schema';
-
     public const BLOCKED_HOOK = 'joup_maildirector_mail_blocked';
 
-    private const LIMIT = 100;
+    public const LIMIT = 100;
 
     private const ID_HEADER = 'X-Joup-Email-Director-Activity-ID';
-
-    private const SCHEMA_VERSION = 2;
 
     private array $attempts = [];
 
@@ -67,9 +63,6 @@ final class WpEmailActivity {
         $table = $wpdb->prefix . self::TABLE_SUFFIX;
         $previous = $wpdb->suppress_errors(true);
         try {
-            if (!$this->ensureTable($table)) {
-                throw new \RuntimeException('Activity table unavailable.');
-            }
             $entries = $wpdb->get_results("SELECT id, recipients FROM `$table` WHERE recipients IS NOT NULL");
             if ($wpdb->last_error !== '') {
                 throw new \RuntimeException('Activity table could not be read.');
@@ -207,22 +200,24 @@ final class WpEmailActivity {
     public function recent(string $outcome): array {
         global $wpdb;
         $table = $wpdb->prefix . self::TABLE_SUFFIX;
-        if (!$this->ensureTable($table)) {
-            return [];
+        $previous = $wpdb->suppress_errors(true);
+        try {
+            $where = isset(EmailActivityQuery::OUTCOMES[$outcome]) ? $wpdb->prepare('WHERE outcome = %s', $outcome) : '';
+            $rows = [];
+            foreach ($wpdb->get_results("SELECT recorded_at, outcome, details, recipients, joup_email_director_activity_id FROM `$table` $where ORDER BY id DESC LIMIT " . self::LIMIT) ?? [] as $entry) {
+                $recipients = \json_decode($entry->recipients ?? '', true);
+                $rows[] = [
+                    'time' => \get_date_from_gmt($entry->recorded_at, 'Y-m-d H:i:s'),
+                    'outcome' => EmailActivityQuery::OUTCOMES[$entry->outcome],
+                    'details' => $entry->details,
+                    'activity_id' => $entry->joup_email_director_activity_id,
+                    'recipients' => \is_array($recipients) ? $recipients : [],
+                ];
+            }
+            return $rows;
+        } finally {
+            $wpdb->suppress_errors($previous);
         }
-        $where = isset(EmailActivityQuery::OUTCOMES[$outcome]) ? $wpdb->prepare('WHERE outcome = %s', $outcome) : '';
-        $rows = [];
-        foreach ($wpdb->get_results("SELECT recorded_at, outcome, details, recipients, joup_email_director_activity_id FROM `$table` $where ORDER BY id DESC LIMIT " . self::LIMIT) ?? [] as $entry) {
-            $recipients = \json_decode($entry->recipients ?? '', true);
-            $rows[] = [
-                'time' => \get_date_from_gmt($entry->recorded_at, 'Y-m-d H:i:s'),
-                'outcome' => EmailActivityQuery::OUTCOMES[$entry->outcome],
-                'details' => $entry->details,
-                'activity_id' => $entry->joup_email_director_activity_id,
-                'recipients' => \is_array($recipients) ? $recipients : [],
-            ];
-        }
-        return $rows;
     }
 
     private function record(string $outcome, string $details, array $recipients, ?string $id): void {
@@ -258,9 +253,6 @@ final class WpEmailActivity {
         $previous = $wpdb->suppress_errors(true);
         try {
             $table = $wpdb->prefix . self::TABLE_SUFFIX;
-            if (!$this->ensureTable($table)) {
-                return;
-            }
             $inserted = false;
             foreach ($pending as $event) {
                 $event['recipients'] = \wp_json_encode($event['recipients']) ?: null;
@@ -274,50 +266,6 @@ final class WpEmailActivity {
         } finally {
             $wpdb->suppress_errors($previous);
         }
-    }
-
-    private function ensureTable(string $table): bool {
-        global $wpdb;
-        $version = (int) \get_option(self::SCHEMA_OPTION);
-        if ($version >= self::SCHEMA_VERSION) {
-            return true;
-        }
-        $collation = $wpdb->get_charset_collate();
-        if ($wpdb->query("CREATE TABLE IF NOT EXISTS `$table` (
-            id bigint unsigned NOT NULL AUTO_INCREMENT,
-            recorded_at datetime NOT NULL,
-            outcome varchar(12) NOT NULL,
-            details text NOT NULL,
-            recipients longtext NULL,
-            legacy_post_id bigint unsigned NULL,
-            joup_email_director_activity_id char(36) NULL,
-            PRIMARY KEY (id),
-            KEY outcome_id (outcome, id),
-            UNIQUE KEY legacy_post_id (legacy_post_id),
-            UNIQUE KEY joup_email_director_activity_id (joup_email_director_activity_id)
-        ) $collation") === false) {
-            return false;
-        }
-        $column = $wpdb->get_var("SHOW COLUMNS FROM `$table` WHERE Field = 'joup_email_director_activity_id'");
-        if ($column === null && $wpdb->query("ALTER TABLE `$table`
-            ADD COLUMN joup_email_director_activity_id char(36) NULL,
-            ADD UNIQUE KEY joup_email_director_activity_id (joup_email_director_activity_id)") === false) {
-            return false;
-        }
-        $posts = $wpdb->posts;
-        if ($version < 1 && $wpdb->query("INSERT IGNORE INTO `$table` (recorded_at, outcome, details, legacy_post_id)
-            SELECT post_date_gmt, post_title, post_content, ID
-            FROM (
-                SELECT ID, post_date_gmt, post_title, post_content FROM `$posts`
-                WHERE post_type = 'joup_mail_activity' AND post_status = 'private'
-                  AND post_title IN ('accepted', 'failed', 'blocked')
-                ORDER BY ID DESC LIMIT " . self::LIMIT . "
-            ) AS legacy ORDER BY ID ASC") === false) {
-            return false;
-        }
-        $this->prune($table);
-        \update_option(self::SCHEMA_OPTION, self::SCHEMA_VERSION, false);
-        return true;
     }
 
     private function prune(string $table): void {

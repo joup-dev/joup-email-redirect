@@ -37,6 +37,18 @@ if ($mode === 'healthy') {
     function add_filter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): void {}
     /** Register the settings page for a later admin_menu action. */
     function did_action(string $hook): int { return 0; }
+    function register_activation_hook(string $file, callable $callback): void {
+        $GLOBALS['activation'] = $callback;
+    }
+    function get_option(string $name, $default = false) {
+        if ($name === \JOUP\EmailRedirect\Info\Version::SCHEMA_OPTION) {
+            return 2;
+        }
+        if ($name === \JOUP\EmailRedirect\Info\Version::PLUGIN_OPTION) {
+            return \JOUP\EmailRedirect\Installer\Package\Info\Version::getPluginVersion();
+        }
+        return $default;
+    }
     function plugin_basename(string $file): string { return 'joup-email-redirect/' . basename($file); }
 }
 
@@ -63,6 +75,9 @@ try {
         require $root . '/joup-email-redirect.php';
         if ($autoload !== 'caller autoload' || $settings !== 'caller settings') {
             throw new RuntimeException('Plugin bootstrap overwrote caller/global variables.');
+        }
+        if (!isset($GLOBALS['activation'])) {
+            throw new RuntimeException('Plugin startup did not register the repair callback.');
         }
         echo "PASS: Healthy startup keeps temporary variables local and ignores other plugins' generic constants\n";
         return;

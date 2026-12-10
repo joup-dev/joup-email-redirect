@@ -51,6 +51,10 @@ function did_action(string $hook): int {
     return 0;
 }
 
+function register_activation_hook(string $file, callable $callback): void {
+    $GLOBALS['registeredActivation'] = $callback;
+}
+
 function plugin_basename(string $file): string {
     return basename($file);
 }
@@ -80,7 +84,15 @@ function add_options_page(...$arguments): void {
 /** Supply alternative option persistence without WordPress. */
 class FactoryTestOptions extends Options {
     /** @inheritDoc */
-    public function get(string $name, $default = null) { return $default; }
+    public function get(string $name, $default = null) {
+        switch ($name) {
+            case \JOUP\EmailRedirect\Info\Version::SCHEMA_OPTION:
+                return \JOUP\EmailRedirect\Installer\Package\Info\Version::getSchemaVersion();
+            case \JOUP\EmailRedirect\Info\Version::PLUGIN_OPTION:
+                return \JOUP\EmailRedirect\Installer\Package\Info\Version::getPluginVersion();
+        }
+        return $default;
+    }
     /** @inheritDoc */
     public function set(string $name, $value): bool { return false; }
     /** @inheritDoc */

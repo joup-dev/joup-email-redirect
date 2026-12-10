@@ -20,6 +20,10 @@ use JOUP\EmailRedirect\WP\Mail\Activity\WpEmailActivity;
 
 final class WpWiring extends Wiring {
 
+    protected function registerActivation(string $pluginFile, callable $activate): void {
+        \register_activation_hook($pluginFile, $activate);
+    }
+
     protected function registerMailActivity(): void {
         (new WpEmailActivity())->register();
     }

@@ -1,0 +1,2 @@
+Joup MailDirector 27.1.0
+Activity schema 2.0.0

@@ -21,6 +21,9 @@ declare(strict_types=1);
 use JOUP\EmailRedirect\Application\Settings\EmailRedirectSettings;
 use JOUP\EmailRedirect\WP\Mail\Activity\WpEmailActivity;
 use JOUP\EmailRedirect\Infrastructure\Mail\Redirect\EmailRedirect;
+use JOUP\EmailRedirect\Info\Version;
+use JOUP\EmailRedirect\Installer\Package\MailDirectorInstaller;
+use JOUP\EmailRedirect\Installer\Package\Info\Version as PackageVersion;
 use JOUP\EmailRedirect\Ui\Flow\Configuration\EmailRedirectSettingsUI;
 
 if (!defined('WP_CLI') || !WP_CLI || !function_exists('wp_mail')) {
@@ -134,15 +137,15 @@ foreach (($wp_filter['shutdown']->callbacks[PHP_INT_MAX] ?? []) as $callback) {
 }
 checkRedirectIntegration(is_callable($flushActivity), 'Activity persistence is registered for shutdown');
 $activityTable = $GLOBALS['wpdb']->prefix . WpEmailActivity::TABLE_SUFFIX;
-$schemaOption = 'pre_option_' . WpEmailActivity::SCHEMA_OPTION;
-$schemaUpdate = 'pre_update_option_' . WpEmailActivity::SCHEMA_OPTION;
+$schemaOption = 'pre_option_' . Version::SCHEMA_OPTION;
+$schemaUpdate = 'pre_update_option_' . Version::SCHEMA_OPTION;
 $schemaReady = false;
 $legacyActivityId = 0;
-$readSchema = static function () use (&$schemaReady): int {
-    return (int) $schemaReady;
+$readSchema = static function () use (&$schemaReady): string {
+    return $schemaReady ? PackageVersion::getSchemaVersion() : '0';
 };
 $markSchema = static function ($newValue, $oldValue) use (&$schemaReady) {
-    $schemaReady = (int) $newValue === 2;
+    $schemaReady = $newValue === PackageVersion::getSchemaVersion();
     return $oldValue;
 };
 $useTemporaryActivity = static function (string $query) use ($activityTable): string {
@@ -158,6 +161,7 @@ try {
         'post_type' => 'joup_mail_activity', 'post_status' => 'private',
         'post_title' => 'blocked', 'post_content' => $token . ' legacy activity',
     ]);
+    (new MailDirectorInstaller())->run();
     $migrated = (new WpEmailActivity())->recent('blocked');
     checkRedirectIntegration($schemaReady && $legacyActivityId > 0
             && $migrated[0]['details'] === $token . ' legacy activity'

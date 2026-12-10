@@ -32,6 +32,18 @@ The platform factories select WordPress when `JOUP_EMAIL_REDIRECT_PLATFORM` is
 unset or set to `'wp'`. An unsupported value raises a configuration error. Tests
 can set `JOUP_EMAIL_REDIRECT_OPTIONS_IMPLEMENTATION` to an `Options` subclass.
 
+## Package installation
+
+MailDirector checks the installed schema and source package versions on startup.
+Matching versions skip installation. An older Activity schema runs through the
+registered migration path. The WordPress schema installer preserves existing
+Activity records and imports legacy records on a fresh schema installation.
+
+Deactivate and reactivate MailDirector to reapply the schema and overwrite the
+packaged source files. The source package currently installs `package.txt`
+at the plugin root. The PHP process needs write access to the plugin directory
+when installing or updating the source package.
+
 ## Startup failures
 
 Initialization errors propagate to the host. Missing or broken autoloading and unsupported platforms are not caught or retried. There is no fallback autoloader or emergency mail-blocking filter.
