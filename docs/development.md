@@ -61,23 +61,22 @@ Settings are saved to a disposable option visible only to this test request. Exi
 
 ### Test WordPress compatibility
 
-From the Joup.dev repository’s `docker` folder:
+From the Joup.dev repository’s `docker` folder, start a stack with `./docker.ps1 up -Stack <name>`. Use a full stack name or a unique prefix.
 
 | Command | Runtime |
 | --- | --- |
-| `./docker.ps1 minimum` | WordPress 5.9, PHP 7.4, MySQL 5.6 |
-| `./docker.ps1 recommended` | Latest stable WordPress, PHP 8.3, MySQL 8.4, HTTPS |
-| `./docker.ps1 prerelease` | Latest published WordPress beta or release candidate, PHP 8.3, MySQL 8.4, HTTPS |
+| `./docker.ps1 up -Stack joup-maildirector-min` | MailDirector minimum, WordPress 5.9, PHP 7.4, MySQL 5.6 |
+| `./docker.ps1 up -Stack wp-5.9` | WordPress 5.9, PHP 7.4, MySQL 8.0 |
+| `./docker.ps1 up -Stack wp-7.1.5` | WordPress 7.1.5, PHP 8.3, MySQL 8.4 |
+| `./docker.ps1 up -Stack wp-7.2-rc6` | WordPress 7.2 RC6, PHP 8.3, MySQL 8.4 |
 
-Setup mounts all Joup plugins, creates the local `admin` / `admin` account, and configures WP Mail SMTP, [MailHog](http://127.0.0.1:8225), [phpMyAdmin](http://127.0.0.1:8281), and cron. Each profile uses its own volumes. Joup plugins with higher PHP or WordPress requirements stay inactive on the minimum profile.
+Setup mounts all Joup plugins, creates the local `admin` / `admin` account, and configures WP Mail SMTP, [MailHog](http://127.0.0.1:8225), [phpMyAdmin](http://127.0.0.1:8281), and cron. Each stack uses its own volumes. Joup plugins with higher PHP or WordPress requirements stay inactive on the MailDirector minimum stack.
 
-Every profile serves WordPress at [localhost:8180](http://localhost:8180).
+Each stack serves WordPress at [localhost:8180](http://localhost:8180).
 
-With the desired profile running, run the integration suite from the `docker` folder. This example uses the minimum profile:
+Run the integration suite from the `docker` folder after the selected stack starts. Use the `compose.yaml` generated for that stack.
 
 ```sh
-docker compose -p maildirector-minimum-mysql56 -f test-stack.yaml -f minimum/compose.yaml \
+docker compose -f compose.yaml \
   exec -T -u www-data wordpress wp --skip-themes eval 'require "/var/www/plugin-tests/joup-email-redirect/tests/integration-mailhog.php";'
 ```
-
-For a modern profile, use project `maildirector-recommended` or `maildirector-prerelease`, the matching `recommended/compose.yaml` or `prerelease/compose.yaml` before `exec`.
